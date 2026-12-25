@@ -1,0 +1,7 @@
+node_modules/
+.firebase/
+*.log
+.env*
+*service-account*.json
+*adminsdk*.json
+life-tickets-backup*

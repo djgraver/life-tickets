@@ -1,0 +1,26 @@
+rules_version = '2';
+
+// Only people with a document in `members` can read or change anything.
+// The document ID is their Google email in lower case. Members are added by hand
+// in the Firebase console, never from the app, so nobody can let themselves in.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function email() {
+      return request.auth.token.email.lower();
+    }
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isMember() {
+      return signedIn() && exists(/databases/$(database)/documents/members/$(email()));
+    }
+
+    match /members/{id} {
+      allow get: if signedIn() && id == email();
+    }
+    match /tickets/{id} { allow read, write: if isMember(); }
+    match /todos/{id}   { allow read, write: if isMember(); }
+    match /fun/{id}     { allow read, write: if isMember(); }
+    match /config/{id}  { allow read, write: if isMember(); }
+  }
+}

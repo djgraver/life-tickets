@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Life Tickets</title>
+<meta name="claude:search" content="A shared household tracker for two people that works like a small IT help desk. Anything can be added with just a description, then sorted into a ticket, a to-do, recreation or won't do. It holds tickets with status, priority and work notes, repeating to-dos, and a recreation list showing how long it is since each thing was last done. Raffle-ticket cards in red, blue and yellow, with graphs of backlog, chores and fun. Also a task board, chore chart, life admin app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- web app only: start -->
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#211d2b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<!-- web app only: end -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="today">
+<header class="band">
+  <div class="top">
+    <a class="mark" href="#today">Life Tickets</a>
+    <nav id="nav" aria-label="Sections">
+      <a href="#today">Today<b id="badge"></b></a><a href="#tickets">Tickets</a><a href="#todos">To-do</a><a href="#recreation">Recreation</a><a href="#graphs">Graphs</a>
+    </nav>
+    <span class="tools"><button id="gear" class="ghost" type="button">Settings</button></span>
+  </div>
+  <div id="head"></div>
+</header>
+<div id="note" role="status"></div>
+<main id="view"><p class="empty">Loading your tickets…</p></main>
+<dialog id="ed" aria-labelledby="edT"></dialog>
+<div id="toast" role="status"></div>
+<div id="tip" aria-hidden="true"></div>
+<script src="app.js"></script>
+<!-- web app only: start -->
+<script>navigator.serviceWorker?.register('sw.js')</script>
+<!-- web app only: end -->
+</body>
+</html>
