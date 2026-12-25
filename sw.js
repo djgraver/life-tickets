@@ -6,7 +6,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  if (u.pathname.startsWith('/__/') && u.pathname !== '/__/firebase/init.json') return; // Google sign-in pages
+  if (u.pathname.startsWith('/__/') && u.pathname !== '/__/firebase/init.json') return; // Firebase's own pages
   e.respondWith((async () => {
     const box = await caches.open(KEEP);
     try {

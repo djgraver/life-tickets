@@ -1,26 +1,19 @@
 rules_version = '2';
 
-// Only people with a document in `members` can read or change anything.
-// The document ID is their Google email in lower case. Members are added by hand
-// in the Firebase console, never from the app, so nobody can let themselves in.
+// Everything belongs to one shared account, which both people sign in to with
+// one password. The account is made by hand in the Firebase console. Its address
+// is not a secret and not a real mailbox: the password is what lets someone in.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function email() {
-      return request.auth.token.email.lower();
-    }
-    function signedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
-    }
-    function isMember() {
-      return signedIn() && exists(/databases/$(database)/documents/members/$(email()));
+    function isUs() {
+      return request.auth != null
+        && request.auth.token.email == 'home@example.com'
+        && request.auth.token.firebase.sign_in_provider == 'password';
     }
 
-    match /members/{id} {
-      allow get: if signedIn() && id == email();
-    }
-    match /tickets/{id} { allow read, write: if isMember(); }
-    match /todos/{id}   { allow read, write: if isMember(); }
-    match /fun/{id}     { allow read, write: if isMember(); }
-    match /config/{id}  { allow read, write: if isMember(); }
+    match /tickets/{id} { allow read, write: if isUs(); }
+    match /todos/{id}   { allow read, write: if isUs(); }
+    match /fun/{id}     { allow read, write: if isUs(); }
+    match /config/{id}  { allow read, write: if isUs(); }
   }
 }

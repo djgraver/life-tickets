@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v1';
+const VERSION = 'v2';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -42,12 +42,13 @@ const VIEWS = { today: 1, tickets: 1, todos: 1, recreation: 1, graphs: 1 };
 const KIND = { tickets: 'Ticket', todos: 'To-do', fun: 'Recreation' };
 
 /* ---------- state ---------- */
-const S = { live: { tickets: [], todos: [], fun: [], cfg: {} }, demo: null, ready: false, db: null, mode: '', user: null, owner: false, gate: '', msg: '' };
+const S = { live: { tickets: [], todos: [], fun: [], cfg: {} }, demo: null, ready: false, db: null, mode: '', owner: false, gate: '', msg: '' };
 const F = { q: '', who: '', area: '', sort: 'pri', fun: '', range: '12w', allDone: false, pick: null, ask: null };
 let view = 'today', ed = null, lastDay = today();
 const D = () => S.demo || S.live;
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
-const me = () => { if (S.user) return D().cfg.ids?.[S.user.uid] || ''; const v = store.get('lt-me'); return v === 'a' || v === 'b' ? v : S.owner ? 'a' : 'b'; };
+/* both people share one login, so each device remembers who uses it */
+const me = () => { const v = store.get('lt-me'); return v === 'a' || v === 'b' ? v : S.mode === 'fb' ? (S.demo ? 'a' : '') : S.owner ? 'a' : 'b'; };
 const nameOf = k => k === 'a' ? D().cfg.a || 'Me' : k === 'b' ? D().cfg.b || 'Partner' : k === 'both' ? 'Both' : 'Either';
 
 /* saved data is coerced once here, so the rest can trust types */
@@ -342,18 +343,23 @@ function head() {
   v.innerHTML = (c ? filters(c, c === 'fun' ? `<select id="ff" aria-label="Whose recreation"></select>` : `<select id="fa" aria-label="Area"></select>` + (c === 'tickets' ? `<select id="fs" aria-label="Sort by">${opts([['pri', 'Priority'], ['due', 'Due date'], ['old', 'Oldest'], ['new', 'Newest']], F.sort)}</select>` : '')) : '') + '<div id="body"></div>';
 }
 const gates = {
-  signin: () => `<section class="gate"><h2>Sign in to see your tickets</h2><p>Use the Google account that was given access.</p>${btn('Sign in with Google', 'signin', '', '', 'main')}</section>`,
-  denied: () => `<section class="gate"><h2>This account isn’t on the list</h2><p>You’re signed in as ${esc(S.user?.email || 'an unknown account')}. Only the two people this belongs to can open it. If that should include you, ask for this exact address to be added.</p>${btn('Use another account', 'signout', '', '', 'main')}</section>`
+  signin: () => `<form class="gate" id="lock"><h2>What’s the password?</h2><input type="text" name="username" autocomplete="username" value="Life Tickets" hidden><label for="pw">The one you two share. You only need it once on each device.</label><input type="password" id="pw" autocomplete="current-password" enterkeyhint="go" required><label class="tickbox"><input type="checkbox" id="pwShow"> Show password</label><button>Open</button><p id="pwMsg" role="alert"></p></form>`,
+  who: () => { const { a, b } = S.live.cfg; return `<form class="gate" id="whoami"><h2>Who’s using this device?</h2>${a && b ? `<p>Your notes and ticks will carry your name. You can change this in Settings.</p><div class="act">${btn(a, 'iam', '', 'data-v="a"')}${btn(b, 'iam', '', 'data-v="b"')}</div>` : `<label for="nmMe">Your first name</label><input type="text" id="nmMe" maxlength="24" autocomplete="off" required><label for="nmYou">Your partner’s first name</label><input type="text" id="nmYou" maxlength="24" autocomplete="off" required><button>Carry on</button>`}</form>`; },
+  denied: () => `<section class="gate"><h2>The database said no</h2><p>The password is right, but the database rules turned it away. In Firebase, check that the rules from firestore.rules have been published.</p>${btn('Try again', 'signout', '', '', 'main')}</section>`
 };
+/* a gate is drawn once, so nothing being typed into it is lost */
+const showGate = () => { const el = $('#body'), k = S.gate + (S.gate === 'who' && S.live.cfg.a && S.live.cfg.b ? '2' : ''); if (el.dataset.gate !== k) { el.dataset.gate = k; el.innerHTML = gates[S.gate](); $('input:not([hidden])', el)?.focus(); } };
 function render() {
-  const f = document.activeElement, n = $('#note'), loaded = S.demo || S.ready;
+  if (S.mode === 'fb' && S.ready) S.gate = me() ? '' : 'who';
+  const f = document.activeElement, n = $('#note'), loaded = S.demo || (S.ready && !S.gate);
   const key = f && f.closest('#body') ? [f.dataset.act, f.dataset.id, f.dataset.v] : null;
   document.body.classList.toggle('shut', !loaded);
-  n.innerHTML = S.demo ? '<span>You’re looking at made-up example data. Nothing you do here is saved.</span><button type="button" data-act="undemo">Back to ours</button>' : S.msg ? `<span>${esc(S.msg)}</span>` : S.ready && !S.live.cfg.b ? '<span>Add your partner’s name so tickets can be given to either of you.</span><button type="button" data-act="settings">Add names</button>' : '';
+  n.innerHTML = S.demo ? '<span>You’re looking at made-up example data. Nothing you do here is saved.</span><button type="button" data-act="undemo">Back to ours</button>' : S.msg ? `<span>${esc(S.msg)}</span>` : loaded && !S.live.cfg.b ? '<span>Add your partner’s name so tickets can be given to either of you.</span><button type="button" data-act="settings">Add names</button>' : '';
   if (!$('#body')) return;
   const w8 = $('#badge'), nn = loaded ? newT().length + liveTodo().filter(t => t.next && ago(t.next) >= 0).length + openT().filter(t => t.due && ago(t.due) >= 0).length : 0;
   w8.textContent = nn || ''; w8.setAttribute('aria-label', nn ? `${nn} need you` : '');
-  if (!loaded) { $('#body').innerHTML = S.gate ? gates[S.gate]() : S.msg ? btn('See it with example data', 'demo', '', '', 'chip') : '<p class="empty">Loading your tickets…</p>'; if ($('#bigs')) $('#bigs').innerHTML = ''; if ($('#pick')) $('#pick').innerHTML = ''; if ($('#flt')) $('#flt').hidden = true; return; }
+  if (!loaded && S.gate) showGate(); else delete $('#body').dataset.gate;
+  if (!loaded) { if (!S.gate) $('#body').innerHTML = S.msg ? btn('See it with example data', 'demo', '', '', 'chip') : '<p class="empty">Loading your tickets…</p>'; if ($('#bigs')) $('#bigs').innerHTML = ''; if ($('#pick')) $('#pick').innerHTML = ''; if ($('#flt')) $('#flt').hidden = true; return; }
   if ($('#flt')) {
     const size = view === 'recreation' ? D().fun.length : view === 'todos' ? D().todos.length : D().tickets.length; $('#flt').hidden = size < 7;
     const w = $('#fw'), a = $('#fa'), ff = $('#ff');
@@ -404,7 +410,7 @@ const forms = {
   fun: f => desc(f) + kindRow('fun', f) + pickOne('e_who', 'Who is it for?', whoOpts(1), f.who) + `<fieldset><legend>How often would you like to?</legend>${repIn(f.goal, 'No target')}</fieldset>` + more('Notes', f.notes)
     + `<fieldset><legend>Times you did it</legend><div class="row"><input type="date" id="e_did" max="${today()}" value="${today()}" aria-label="Date you did it"><button type="button" data-act="adddid">Add</button></div><div id="hist"></div></fieldset>`,
   cfg: c => `<p>Names show on tickets and graphs for both of you.</p><div class="g2">${field('e_a', me() === 'b' ? 'Your partner' : 'Your name', inp('e_a', c.a || '', 'maxlength="24"'))}${field('e_b', me() === 'b' ? 'Your name' : 'Your partner', inp('e_b', c.b || '', 'maxlength="24"'))}</div>`
-    + (S.user ? pickOne('e_me', `You’re signed in as ${esc(S.user.email)}. Which are you?`, [['a', nameOf('a')], ['b', nameOf('b')]], me()) + `<div class="row">${btn('Sign out', 'signout', '')}</div>` : pickOne('e_me', 'Who uses this device?', [['a', nameOf('a')], ['b', nameOf('b')]], me()))
+    + pickOne('e_me', 'Who uses this device?', [['a', nameOf('a')], ['b', nameOf('b')]], me()) + (S.mode === 'fb' ? `<div class="row">${btn('Lock this device', 'signout', '')}</div>` : '')
     + `<fieldset><legend>Backup</legend><p>Copy everything as text to keep somewhere safe. Loading a backup adds what’s missing and leaves the rest alone.</p><div class="row wrap">${btn('Copy a backup', 'backup', '')}${btn('Load a backup', 'showload', '')}</div><div id="loadBox" hidden><textarea id="bk" class="box" aria-label="Backup text" placeholder="Paste the backup here"></textarea><div class="row">${btn('Load it', 'load', '')}</div></div></fieldset>`
     + (S.demo ? '' : `<fieldset><legend>Example data</legend><p>Fill the screens with a made-up household to see how the graphs look. Your own entries are left alone.</p><div class="row">${btn('See it with example data', 'demo', '')}</div></fieldset>`) + `<p class="nil">Life Tickets ${VERSION}</p>`
 };
@@ -452,13 +458,13 @@ function save() {
   if (c === 'cfg') {
     const v = vals(), n = { a: v.e_a.trim(), b: v.e_b.trim() };
     if (S.demo) S.demo.cfg = { ...S.demo.cfg, ...n };
-    else { if (S.user) { if (v.e_me !== me()) n.ids = { [S.user.uid]: v.e_me }; } else store.set('lt-me', v.e_me); if (n.a !== (x.a || '') || n.b !== (x.b || '') || n.ids) saveCfg(n); }
+    else { store.set('lt-me', v.e_me); if (n.a !== (x.a || '') || n.b !== (x.b || '')) saveCfg(n); }
     closeEd(1); head(); render(); toast('Saved.'); return;
   }
   const p = changes(); if (!p) return; closeEd(1);
   if (Object.keys(p).length) { patch(c, id, p); toast('Saved.'); }
 }
-const saveCfg = n => queue('config/home', () => S.db.doc('config/home').put(n));
+const saveCfg = n => queue('config/home', () => S.db.doc('config/home').set(n));
 function setKind(to) {
   if (!ed) return; const { c, id, x } = ed; if (to === c && x.status !== 'new') return;
   const p = changes(); if (!p) return; closeEd(1);
@@ -477,9 +483,12 @@ async function backup() {
 }
 async function loadBackup() {
   if (!can()) return; let b; try { b = JSON.parse($('#bk').value); } catch { } if (!b || b.app !== 'life-tickets') { toast('That isn’t a Life Tickets backup. Paste the whole text.'); return; }
-  let n = 0; const jobs = [], empty = !D().tickets.length && !D().todos.length && !D().fun.length;
-  for (const c of ['tickets', 'todos', 'fun']) for (const [id, d] of Object.entries(b[c] || {})) if (/^[\w-]{1,60}$/.test(id) && d && typeof d === 'object' && !['tickets', 'todos', 'fun'].some(k => RAW()[k][id])) { n++; if (S.demo) demoRaw[c][id] = d; else jobs.push(queue(`${c}/${id}`, () => S.db.doc(`${c}/${id}`).set(d))); }
-  if (S.demo) demoSync(); else if (empty && b.config?.a) { const c = D().cfg, other = [c.a, c.b].find(x => x && x.toLowerCase() !== T(b.config.a).toLowerCase()); saveCfg({ a: T(b.config.a), b: T(b.config.b) || other || '', ids: Object.fromEntries(Object.keys(c.ids || {}).map(k => [k, null])) }); }
+  /* the two people may be the other way round in the backup, so match them by name */
+  const c = D().cfg, eq = (x, y) => x && y && T(x).toLowerCase() === T(y).toLowerCase(), swap = eq(b.config?.a, c.b) || eq(b.config?.b, c.a);
+  const flip = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, (k === 'who' || k === 'by') && (v === 'a' || v === 'b') ? (v === 'a' ? 'b' : 'a') : v && typeof v === 'object' ? flip(v) : v]));
+  let n = 0; const LISTS = ['tickets', 'todos', 'fun'];
+  for (const l of LISTS) for (const [id, d] of Object.entries(b[l] || {})) if (/^[\w-]{1,60}$/.test(id) && d && typeof d === 'object' && !LISTS.some(k => RAW()[k][id])) { n++; create(l, swap ? flip(d) : d, id); }
+  if (!S.demo && !c.a && b.config?.a) saveCfg({ a: T(b.config.a), b: T(b.config.b) });
   closeEd(1); toast(n ? `${plural(n, 'entry', 'entries')} added.` : 'Everything in that backup is already here.');
 }
 
@@ -507,13 +516,26 @@ const answer = b => {
   if (q === 'who') isNew ? convert('tickets', id, 'fun', { who: v }) : patch('fun', id, { who: v });
   if (q === 'later') snooze(id, +v); render();
 };
+async function unlock() {
+  const say = t => { const m = $('#pwMsg'); if (m) m.textContent = t; }, b = $('#lock button'); b.disabled = true; say('Checking…');
+  try { await S.auth.unlock($('#pw').value); }
+  catch (e) {
+    b.disabled = false; $('#pw').select();
+    say(/invalid-credential|wrong-password|user-not-found|invalid-login/.test(e.code) ? 'That’s not it. Try again.' : /too-many/.test(e.code) ? 'Too many wrong tries. Wait a few minutes, then try again.' : /network/.test(e.code) ? 'No connection. You need to be online the first time.' : /not-allowed|configuration/.test(e.code) ? 'Email/Password sign-in isn’t turned on in Firebase yet.' : 'That didn’t work. Try again.');
+  }
+}
+function introduce() {
+  const mine = $('#nmMe').value.trim(), other = $('#nmYou').value.trim(), c = S.live.cfg; if (!mine || !other) return;
+  const same = (x, y) => x.toLowerCase() === y.toLowerCase(), k = same(mine, c.b) || same(other, c.a) ? 'b' : 'a';
+  store.set('lt-me', k); saveCfg(k === 'a' ? { a: mine, b: other } : { a: other, b: mine });
+}
 const acts = {
-  open: b => edit(b.dataset.c, b.dataset.id), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), repick, settings: () => (S.demo || S.ready) ? edit('cfg') : S.gate || can(),
+  open: b => edit(b.dataset.c, b.dataset.id), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), repick, settings: () => S.demo || (S.ready && !S.gate) ? edit('cfg') : S.gate || can(),
   sort: b => { const v = b.dataset.v, id = b.dataset.id; if (v === 'tickets') convert('tickets', id, 'tickets', { status: 'open' }); else if (v === 'wont') setStatus(id, 'wont'); else { F.ask = { id, q: v === 'todos' ? 'often' : 'who' }; render(); $(`[data-act=answer][data-id="${id}"]`)?.focus({ preventScroll: true }); } },
   answer, unask: () => { F.ask = null; render(); }, later: b => { F.ask = { id: b.dataset.id, q: 'later' }; render(); },
   opt: b => setField(b.dataset.for, b.dataset.v), kind: b => setKind(b.dataset.v),
   backup, showload: () => { $('#loadBox').hidden = false; $('#bk').focus(); }, load: loadBackup,
-  signin: () => S.auth?.signIn().catch(e => /popup-closed|cancelled/.test(e.code) || toast(e.code === 'auth/popup-blocked' ? 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.' : 'Sign-in didn’t work. Try again.')), signout: () => { closeEd(1); S.auth?.signOut(); },
+  iam: b => { store.set('lt-me', b.dataset.v); render(); }, signout: () => { closeEd(1); store.set('lt-me', ''); S.auth?.lock(); },
   demo, undemo: () => { S.demo = null; F.pick = F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
   idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
   close: () => closeEd(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep,
@@ -526,6 +548,7 @@ document.addEventListener('click', e => {
 $('#gear').onclick = acts.settings;
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target; if (f.closest('#ed')) return save();
+  if (f.id === 'lock') return unlock(); if (f.id === 'whoami') return introduce();
   if (!f.matches('.cap') || !add(f.dataset.c, $('#qa').value)) return;
   $('#qa').value = '';
   /* on a touch screen, put the keyboard away and bring the new card into view */
@@ -533,7 +556,8 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
+  if (t.id === 'pwShow') $('#pw').type = t.checked ? 'text' : 'password';
+  else if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
   else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; F.pick = null; render(); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
@@ -572,24 +596,16 @@ async function viaClaude() {
   try { [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); } catch { }
   try { S.owner = (await user?.isOwner()) ?? false; } catch { }
   if (!db) { S.msg = 'Sign in to Claude with an account that has been invited to see and change these tickets.'; render(); return; }
-  const wrap = path => { const r = db.doc(path); return { set: d => r.set(d), update: d => r.update(d), delete: () => r.delete(), onSnapshot: (a, b) => r.onSnapshot(a, b), put: async d => { const { ids, ...x } = d; await r.set(x); } }; };
-  listen({ doc: wrap, collection: c => db.collection(c) });
+  listen(db);
 }
 async function viaFirebase() {
   S.mode = 'fb';
   try {
-    S.auth = await (await import('./firebase.js')).connect((user, db) => {
-      stops.forEach(f => f()); stops = []; S.user = user; S.ready = false; S.msg = ''; S.gate = user ? '' : 'signin'; S.demo = null;
-      S.live = { tickets: [], todos: [], fun: [], cfg: {} }; for (const c in raw) raw[c] = {}; closeEd(1); render(); if (user) listen(db);
+    S.auth = await (await import('./firebase.js')).connect((open, db) => {
+      stops.forEach(f => f()); stops = []; S.ready = false; S.msg = ''; S.gate = open ? '' : 'signin'; S.demo = null;
+      S.live = { tickets: [], todos: [], fun: [], cfg: {} }; for (const c in raw) raw[c] = {}; closeEd(1); render(); if (open) listen(db);
     });
   } catch (e) { console.error(e); S.msg = e.message === 'no-config' ? 'This copy isn’t connected to Firebase yet. Add firebase-config.json, as the README describes.' : 'The app could not start. Check your connection and reload the page.'; render(); }
-}
-/* first sign-in: work out which of the two this is, from the name saved against their email */
-async function claim() {
-  const u = S.user; if (!u || !S.ready || S.live.cfg.ids?.[u.uid] || claim.busy) return;
-  claim.busy = true; const name = await u.findName(), c = S.live.cfg; claim.busy = false; if (S.user !== u || c.ids?.[u.uid]) return;
-  const same = x => x && name && x.toLowerCase() === name.toLowerCase(), k = same(c.a) ? 'a' : same(c.b) ? 'b' : !c.a ? 'a' : !c.b ? 'b' : ''; if (!k) return;
-  claim.busy = true; saveCfg({ [k]: c[k] || name, ids: { [u.uid]: k } }).finally(() => { claim.busy = false; }).catch(() => { });
 }
 function listen(db) {
   S.db = db; const need = new Set(['tickets', 'todos', 'fun', 'cfg']);
@@ -598,14 +614,14 @@ function listen(db) {
     /* a copy kept on this device is good enough to show on Firestore, which catches up by itself */
     if (!snap.metadata.fromCache || (S.mode === 'fb' && (snap.docs ? snap.docs.length : snap.data()))) need.delete(k); else if (S.mode === 'fb' && need.size < 4 && !navigator.onLine) need.clear();
     if (!need.size && !S.ready) { clearTimeout(slow); S.ready = true; S.msg = ''; setTimeout(reopen); }
-    if (S.ready && !S.demo) render(); if (S.ready) claim();
+    if (S.ready && !S.demo) render();
   };
   const fail = e => { clearTimeout(slow); S.ready = false; if (S.mode === 'fb' && e?.code === 'permission-denied') S.gate = 'denied'; else S.msg = 'The connection to your saved data was lost. Reopen the page to carry on.'; render(); };
   for (const c of ['tickets', 'todos', 'fun']) stops.push(db.collection(c).onSnapshot(q => {
     raw[c] = {}; const here = new Set(q.docs.map(x => x.id)); for (const h of [...hide]) if (h.startsWith(c + '/') && !here.has(h.slice(c.length + 1))) hide.delete(h);
     S.live[c] = q.docs.filter(x => !hide.has(`${c}/${x.id}`)).map(x => { const d = x.data() || {}; raw[c][x.id] = d; return norm[c](x.id, d); }); got(c, q);
   }, fail));
-  stops.push(db.doc('config/home').onSnapshot(s => { const d = s.data() || {}; S.live.cfg = { a: T(d.a), b: T(d.b), ids: d.ids && typeof d.ids === 'object' ? d.ids : {} }; got('cfg', s); }, fail));
+  stops.push(db.doc('config/home').onSnapshot(s => { const d = s.data() || {}; S.live.cfg = { a: T(d.a), b: T(d.b) }; got('cfg', s); }, fail));
 }
 hot?.ready ? hot.ready(start) : start(hot?.data);
 }
