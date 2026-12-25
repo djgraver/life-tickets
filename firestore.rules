@@ -1,19 +1,13 @@
 rules_version = '2';
 
-// Everything belongs to one shared account, which both people sign in to with
-// one password. The account is made by hand in the Firebase console. Its address
-// is not a secret and not a real mailbox: the password is what lets someone in.
+// Nobody signs in. Each household's entries sit under a long key that the app
+// makes from its passkey. If you know the passkey, you can reach them. Nobody
+// can ask the database which keys exist, so without it there's nothing to find.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isUs() {
-      return request.auth != null
-        && request.auth.token.email == 'home@example.com'
-        && request.auth.token.firebase.sign_in_provider == 'password';
+    match /homes/{key}/{list}/{id} {
+      allow read, write: if key.matches('^[0-9a-f]{64}$')
+        && list in ['tickets', 'todos', 'fun', 'config'];
     }
-
-    match /tickets/{id} { allow read, write: if isUs(); }
-    match /todos/{id}   { allow read, write: if isUs(); }
-    match /fun/{id}     { allow read, write: if isUs(); }
-    match /config/{id}  { allow read, write: if isUs(); }
   }
 }

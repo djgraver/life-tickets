@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v2';
+const VERSION = 'v3';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -47,7 +47,7 @@ const F = { q: '', who: '', area: '', sort: 'pri', fun: '', range: '12w', allDon
 let view = 'today', ed = null, lastDay = today();
 const D = () => S.demo || S.live;
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
-/* both people share one login, so each device remembers who uses it */
+/* nobody signs in, so each device remembers who uses it */
 const me = () => { const v = store.get('lt-me'); return v === 'a' || v === 'b' ? v : S.mode === 'fb' ? (S.demo ? 'a' : '') : S.owner ? 'a' : 'b'; };
 const nameOf = k => k === 'a' ? D().cfg.a || 'Me' : k === 'b' ? D().cfg.b || 'Partner' : k === 'both' ? 'Both' : 'Either';
 
@@ -343,12 +343,13 @@ function head() {
   v.innerHTML = (c ? filters(c, c === 'fun' ? `<select id="ff" aria-label="Whose recreation"></select>` : `<select id="fa" aria-label="Area"></select>` + (c === 'tickets' ? `<select id="fs" aria-label="Sort by">${opts([['pri', 'Priority'], ['due', 'Due date'], ['old', 'Oldest'], ['new', 'Newest']], F.sort)}</select>` : '')) : '') + '<div id="body"></div>';
 }
 const gates = {
-  signin: () => `<form class="gate" id="lock"><h2>What’s the password?</h2><input type="text" name="username" autocomplete="username" value="Life Tickets" hidden><label for="pw">The one you two share. You only need it once on each device.</label><input type="password" id="pw" autocomplete="current-password" enterkeyhint="go" required><label class="tickbox"><input type="checkbox" id="pwShow"> Show password</label><button>Open</button><p id="pwMsg" role="alert"></p></form>`,
+  passkey: () => `<form class="gate" id="lock"><h2>What’s the passkey?</h2><label for="pk">Type the same one on each device and they all show the same list.</label><input type="text" id="pk" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="200" required><button>Open</button><p id="pkMsg" role="alert"></p></form>`,
+  fresh: () => `<section class="gate"><h2>Nothing is saved under that passkey yet</h2><p>If you’ve used it before, check the spelling. If this is your first time, start a new list with it.</p><div class="act">${btn('Try again', 'lock', '')}${btn('Start a new list', 'fresh', '')}</div></section>`,
   who: () => { const { a, b } = S.live.cfg; return `<form class="gate" id="whoami"><h2>Who’s using this device?</h2>${a && b ? `<p>Your notes and ticks will carry your name. You can change this in Settings.</p><div class="act">${btn(a, 'iam', '', 'data-v="a"')}${btn(b, 'iam', '', 'data-v="b"')}</div>` : `<label for="nmMe">Your first name</label><input type="text" id="nmMe" maxlength="24" autocomplete="off" required><label for="nmYou">Your partner’s first name</label><input type="text" id="nmYou" maxlength="24" autocomplete="off" required><button>Carry on</button>`}</form>`; },
-  denied: () => `<section class="gate"><h2>The database said no</h2><p>The password is right, but the database rules turned it away. In Firebase, check that the rules from firestore.rules have been published.</p>${btn('Try again', 'signout', '', '', 'main')}</section>`
+  denied: () => `<section class="gate"><h2>The database said no</h2><p>In Firebase, check that everything from firestore.rules has been pasted into the Rules tab and published.</p>${btn('Try again', 'reload', '', '', 'main')}</section>`
 };
 /* a gate is drawn once, so nothing being typed into it is lost */
-const showGate = () => { const el = $('#body'), k = S.gate + (S.gate === 'who' && S.live.cfg.a && S.live.cfg.b ? '2' : ''); if (el.dataset.gate !== k) { el.dataset.gate = k; el.innerHTML = gates[S.gate](); $('input:not([hidden])', el)?.focus(); } };
+const showGate = () => { const el = $('#body'), k = S.gate + (S.gate === 'who' && S.live.cfg.a && S.live.cfg.b ? '2' : ''); if (el.dataset.gate !== k) { el.dataset.gate = k; el.innerHTML = gates[S.gate](); $('input', el)?.focus(); } };
 function render() {
   if (S.mode === 'fb' && S.ready) S.gate = me() ? '' : 'who';
   const f = document.activeElement, n = $('#note'), loaded = S.demo || (S.ready && !S.gate);
@@ -410,7 +411,7 @@ const forms = {
   fun: f => desc(f) + kindRow('fun', f) + pickOne('e_who', 'Who is it for?', whoOpts(1), f.who) + `<fieldset><legend>How often would you like to?</legend>${repIn(f.goal, 'No target')}</fieldset>` + more('Notes', f.notes)
     + `<fieldset><legend>Times you did it</legend><div class="row"><input type="date" id="e_did" max="${today()}" value="${today()}" aria-label="Date you did it"><button type="button" data-act="adddid">Add</button></div><div id="hist"></div></fieldset>`,
   cfg: c => `<p>Names show on tickets and graphs for both of you.</p><div class="g2">${field('e_a', me() === 'b' ? 'Your partner' : 'Your name', inp('e_a', c.a || '', 'maxlength="24"'))}${field('e_b', me() === 'b' ? 'Your name' : 'Your partner', inp('e_b', c.b || '', 'maxlength="24"'))}</div>`
-    + pickOne('e_me', 'Who uses this device?', [['a', nameOf('a')], ['b', nameOf('b')]], me()) + (S.mode === 'fb' ? `<div class="row">${btn('Lock this device', 'signout', '')}</div>` : '')
+    + pickOne('e_me', 'Who uses this device?', [['a', nameOf('a')], ['b', nameOf('b')]], me()) + (S.mode === 'fb' ? `<div class="row">${btn('Lock this device', 'lock', '')}</div>` : '')
     + `<fieldset><legend>Backup</legend><p>Copy everything as text to keep somewhere safe. Loading a backup adds what’s missing and leaves the rest alone.</p><div class="row wrap">${btn('Copy a backup', 'backup', '')}${btn('Load a backup', 'showload', '')}</div><div id="loadBox" hidden><textarea id="bk" class="box" aria-label="Backup text" placeholder="Paste the backup here"></textarea><div class="row">${btn('Load it', 'load', '')}</div></div></fieldset>`
     + (S.demo ? '' : `<fieldset><legend>Example data</legend><p>Fill the screens with a made-up household to see how the graphs look. Your own entries are left alone.</p><div class="row">${btn('See it with example data', 'demo', '')}</div></fieldset>`) + `<p class="nil">Life Tickets ${VERSION}</p>`
 };
@@ -517,12 +518,19 @@ const answer = b => {
   if (q === 'later') snooze(id, +v); render();
 };
 async function unlock() {
-  const say = t => { const m = $('#pwMsg'); if (m) m.textContent = t; }, b = $('#lock button'); b.disabled = true; say('Checking…');
-  try { await S.auth.unlock($('#pw').value); }
-  catch (e) {
-    b.disabled = false; $('#pw').select();
-    say(/invalid-credential|wrong-password|user-not-found|invalid-login/.test(e.code) ? 'That’s not it. Try again.' : /too-many/.test(e.code) ? 'Too many wrong tries. Wait a few minutes, then try again.' : /network/.test(e.code) ? 'No connection. You need to be online the first time.' : /not-allowed|configuration/.test(e.code) ? 'Email/Password sign-in isn’t turned on in Firebase yet.' : 'That didn’t work. Try again.');
+  const say = t => { const m = $('#pkMsg'); if (m) m.textContent = t; }, b = $('#lock button'), typed = $('#pk').value; b.disabled = true; say('Looking…');
+  try {
+    if (!navigator.onLine) throw { code: 'unavailable' };
+    const { key, found, short } = await S.fb.find(typed);
+    if (found) return enter(key);
+    if (short) say('Nothing is saved under that passkey. For a new list, use at least 8 characters, so a stranger can’t guess it.');
+    else { S.fresh = key; S.gate = 'fresh'; render(); }
+  } catch (e) {
+    console.error(e);
+    if (e.code === 'permission-denied') { S.gate = 'denied'; render(); }
+    else say(e.code === 'unavailable' ? 'No connection. You need to be online the first time.' : 'That didn’t work. Try again.');
   }
+  b.disabled = false; $('#pk')?.select();
 }
 function introduce() {
   const mine = $('#nmMe').value.trim(), other = $('#nmYou').value.trim(), c = S.live.cfg; if (!mine || !other) return;
@@ -535,7 +543,7 @@ const acts = {
   answer, unask: () => { F.ask = null; render(); }, later: b => { F.ask = { id: b.dataset.id, q: 'later' }; render(); },
   opt: b => setField(b.dataset.for, b.dataset.v), kind: b => setKind(b.dataset.v),
   backup, showload: () => { $('#loadBox').hidden = false; $('#bk').focus(); }, load: loadBackup,
-  iam: b => { store.set('lt-me', b.dataset.v); render(); }, signout: () => { closeEd(1); store.set('lt-me', ''); S.auth?.lock(); },
+  iam: b => { store.set('lt-me', b.dataset.v); render(); }, lock: leave, fresh: () => enter(S.fresh), reload: () => location.reload(),
   demo, undemo: () => { S.demo = null; F.pick = F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
   idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
   close: () => closeEd(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep,
@@ -556,8 +564,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'pwShow') $('#pw').type = t.checked ? 'text' : 'password';
-  else if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
+  if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
   else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; F.pick = null; render(); }
 });
 document.addEventListener('input', e => { if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
@@ -598,14 +605,17 @@ async function viaClaude() {
   if (!db) { S.msg = 'Sign in to Claude with an account that has been invited to see and change these tickets.'; render(); return; }
   listen(db);
 }
+/* the passkey picks which list this device syncs; the device then remembers it */
+const clear = gate => {
+  stops.forEach(f => f()); stops = []; S.ready = false; S.msg = ''; S.gate = gate; S.demo = null;
+  S.live = { tickets: [], todos: [], fun: [], cfg: {} }; for (const c in raw) raw[c] = {}; closeEd(1); render();
+};
+function enter(key) { store.set('lt-key', key); clear(''); listen(S.fb.home(key)); }
+function leave() { store.set('lt-key', ''); store.set('lt-me', ''); clear('passkey'); }
 async function viaFirebase() {
   S.mode = 'fb';
-  try {
-    S.auth = await (await import('./firebase.js')).connect((open, db) => {
-      stops.forEach(f => f()); stops = []; S.ready = false; S.msg = ''; S.gate = open ? '' : 'signin'; S.demo = null;
-      S.live = { tickets: [], todos: [], fun: [], cfg: {} }; for (const c in raw) raw[c] = {}; closeEd(1); render(); if (open) listen(db);
-    });
-  } catch (e) { console.error(e); S.msg = e.message === 'no-config' ? 'This copy isn’t connected to Firebase yet. Add firebase-config.json, as the README describes.' : 'The app could not start. Check your connection and reload the page.'; render(); }
+  try { S.fb = await (await import('./firebase.js')).connect(); const key = store.get('lt-key'); if (key) enter(key); else clear('passkey'); }
+  catch (e) { console.error(e); S.msg = e.message === 'no-config' ? 'This copy isn’t connected to Firebase yet. Add firebase-config.json, as the README describes.' : 'The app could not start. Check your connection and reload the page.'; render(); }
 }
 function listen(db) {
   S.db = db; const need = new Set(['tickets', 'todos', 'fun', 'cfg']);

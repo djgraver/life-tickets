@@ -47,8 +47,8 @@ button,select{cursor:pointer}
 [data-view=today] .cap button{background:var(--gold);color:#1d1a26}
 .hint{margin-top:8px;font-size:15.5px}
 .shut #head{display:none}.shut #nav{visibility:hidden}.shut #gear{display:none}.shut .top{margin-bottom:0}
-.gate{max-width:440px;padding:clamp(20px,8vh,90px) 0;display:grid;gap:12px}.gate h2{font-size:32px}.gate>button,.gate .act button,.gate>.main{min-height:54px;padding:0 24px;border:0;border-radius:8px;background:var(--ink);color:var(--paper);font-weight:750;font-size:18px}.gate>button:disabled{opacity:.6}.gate .act button{flex:1}
-.gate input:not([type=checkbox]):not([hidden]){width:100%;height:56px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);padding:0 15px;font-size:18px}.gate label{font-weight:600}.gate .tickbox{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:500}.tickbox input{width:22px;height:22px;margin:0;accent-color:var(--ink)}#pwMsg{min-height:1.5em;font-weight:650;color:var(--late)}
+.gate{max-width:440px;padding:clamp(20px,8vh,90px) 0;display:grid;gap:12px}.gate h2{font-size:32px}.gate>button,.gate .act button,.gate>.main{min-height:54px;padding:0 24px;border:0;border-radius:8px;background:var(--ink);color:var(--paper);font-weight:750;font-size:18px}.gate>button:disabled{opacity:.6}.gate .act button{flex:1;padding:0 10px}
+.gate input{width:100%;height:56px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);padding:0 15px;font-size:18px}.gate label{font-weight:600}#pkMsg{min-height:1.5em;font-weight:650;color:var(--late)}
 .hd{display:grid;gap:22px}
 .bigs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,1.6vw,18px);margin-top:24px}
 .big{--h:clamp(7px,1.3vw,12px);background:var(--c);color:var(--on);text-decoration:none;border-radius:8px;padding:clamp(14px,2.4vw,26px) clamp(14px,2.8vw,34px);display:grid;align-content:space-between;gap:8px;min-height:clamp(112px,13vw,150px);
