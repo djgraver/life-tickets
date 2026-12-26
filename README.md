@@ -1,6 +1,6 @@
 # Life Tickets
 
-A small service desk for two people. Add anything with just a description, then make it a ticket, a to-do or recreation, or close it as won't do.
+A small service desk for a household. Tap New in any section: only the description is needed, and every other option is there if you want it. A new item is marked New and stays at the top for a day.
 
 It's a plain web page for phone, tablet and computer. Everything is kept in Cloud Firestore. Type the same passkey on each device and they all show the same list, with changes showing up live. It keeps working offline and catches up later.
 
@@ -15,6 +15,12 @@ In the [Firebase console](https://console.firebase.google.com):
 In this repository: **Settings, Pages, Deploy from a branch**, `main`, `/ (root)`.
 
 Open the address, type a passkey, and use "Add to Home screen" on phones and tablets. Firebase Authentication isn't used.
+
+## People and colours
+
+Two adults use the app. Each device asks once which of them is using it. Children are added in Settings. They don't use the app, but they can be given jobs and picked for recreation, alone or with anyone else.
+
+Each adult picks their own section colours in Settings, from six per section or any custom colour. They're saved with the rest of the data, so they load on any device where that person is picked.
 
 ## The passkey
 
