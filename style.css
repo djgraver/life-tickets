@@ -168,7 +168,9 @@ legend{font-weight:650;font-size:15px;padding:0 0 6px}
  .charts{grid-template-columns:repeat(2,minmax(0,1fr))}
  .side .charts{grid-template-columns:minmax(0,1fr)}
 }
-@media(min-width:900px) and (max-width:1180px){.board .tk{--s:46px}.board .stub{font-size:16px}}
+@media(min-width:900px) and (max-width:1180px){.board .tk{--s:46px}.board .stub{font-size:16px}
+ /* narrow columns: tapping the card opens it, so Edit can go and the buttons fit on one row */
+ .board .act [data-act=open]{display:none}.board .bd{padding-inline:12px 8px}}
 @media(max-width:759px){
  body{padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
  .top{margin-bottom:10px}
