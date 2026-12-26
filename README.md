@@ -20,7 +20,7 @@ Open the address, type a passkey, and use "Add to Home screen" on phones and tab
 
 Two adults use the app. Each device asks once which of them is using it. Children are added in Settings. They don't use the app, but they can be given jobs and picked for recreation, alone or with anyone else.
 
-Each adult picks their own section colours in Settings, from six per section or any custom colour. They're saved with the rest of the data, so they load on any device where that person is picked.
+Each adult picks their own section colours in Settings, from six per section, any custom colour, or a ready-made scheme. They're saved with the rest of the data, so they load on any device where that person is picked.
 
 ## The passkey
 

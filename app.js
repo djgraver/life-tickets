@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v5';
+const VERSION = 'v6';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -75,6 +75,12 @@ const norm = {
 const PAINT = [['night', 'Today and Graphs'], ['tickets', 'Tickets'], ['todos', 'To-do'], ['fun', 'Recreation']];
 const BRIGHT = [['#d9402b', 'Red'], ['#f5b81f', 'Gold'], ['#2e8b45', 'Green'], ['#2b62d9', 'Blue'], ['#7a3fc2', 'Purple'], ['#d0357f', 'Pink']];
 const DARK = [['#211d2b', 'Charcoal'], ['#1c3a6b', 'Navy'], ['#1d4a38', 'Forest'], ['#5a2150', 'Plum'], ['#5c3420', 'Brown'], ['#475569', 'Slate']];
+/* ready-made sets of soft colours, each with a darker shade to match for Today and Graphs */
+const SCHEMES = [
+  ['Autumn', { tickets: '#eba288', todos: '#93bfae', fun: '#f2d08f', night: '#4d3327' }],
+  ['Cooler', { tickets: '#a8bff0', todos: '#9fd8cc', fun: '#d0b8ea', night: '#2c3a5c' }],
+  ['Summer', { tickets: '#f9a6a8', todos: '#98d3ee', fun: '#fbe18c', night: '#1d4b57' }]
+];
 const USUAL = { night: '#211d2b', tickets: '#d9402b', todos: '#2b62d9', fun: '#f5b81f' };
 const swatches = k => k === 'night' ? DARK : BRIGHT;
 const HEX = s => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : '';
@@ -84,21 +90,24 @@ const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mix = (h, to, k) => '#' + rgb(h).map((v, i) => Math.round(v + (rgb(to)[i] - v) * k).toString(16).padStart(2, '0')).join('');
 const lum = h => { const [r, g, b] = rgb(h).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
 const contrast = (x, y) => { const a = lum(x), b = lum(y); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
+const toHsl = h => { const [r, g, b] = rgb(h).map(v => v / 255), x = Math.max(r, g, b), n = Math.min(r, g, b), d = x - n, l = (x + n) / 2; return [d ? (x === r ? (g - b) / d + 6 : x === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 % 360 : 0, d ? d / (1 - Math.abs(2 * l - 1)) * 100 : 0, l * 100].map(Math.round); };
+const fromHsl = ([h, s, l]) => { s /= 100; l /= 100; const a = s * Math.min(l, 1 - l); return '#' + [0, 8, 4].map(n => { const k = (n + h / 30) % 12; return Math.round((l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255).toString(16).padStart(2, '0'); }).join(''); };
 const alike = (x, y) => Math.hypot(...rgb(x).map((v, i) => (v - rgb(y)[i]) * [.55, .77, .33][i])) < 45;
 /* any colour can be picked, so the writing on it, the current tab and the graphs each get a shade that can be read */
 const shades = h => {
   const W1 = '#ffffff', K1 = '#1d1a26', on = contrast(h, W1) >= contrast(h, K1) ? W1 : K1, dk = mix(h, '#000000', on === W1 ? .22 : .14), onD = contrast(dk, W1) >= contrast(dk, K1) ? W1 : K1;
-  let s = h, sd = h; while (contrast(s, W1) < 3) s = mix(s, '#000000', .08); while (contrast(sd, '#24212c') < 3.5) sd = mix(sd, W1, .08);
+  /* a pale colour is deepened for graphs, not just dimmed, so it still looks like itself */
+  let s = h; const v = toHsl(h); v[1] = Math.max(...rgb(h)) - Math.min(...rgb(h)) > 24 ? Math.max(v[1], 55) : Math.min(v[1], 10); while (contrast(s, W1) < 3) { v[2] -= 2; s = fromHsl(v); } let sd = s; while (contrast(sd, '#24212c') < 3.5) sd = mix(sd, W1, .08);
   const ld = (x, y) => `light-dark(${x},${y})`;
-  return { '': ld(h, dk), '-on': ld(on, onD), '-nav': ld(on === W1 ? h : W1, onD === W1 ? dk : W1), '-line': ld(s, sd) };
+  return { line: s, css: { '': ld(h, dk), '-on': ld(on, onD), '-nav': ld(on === W1 ? h : W1, onD === W1 ? dk : W1), '-line': ld(s, sd) } };
 };
 let painted = '';
 function paint(look = ed?.look || (S.ready || S.demo ? lookOf(me()) : null)) {
   if (!look) { try { look = JSON.parse(store.get('lt-look')); } catch { } }
   look = { ...USUAL, ...look }; const key = JSON.stringify(look); if (key === painted) return; painted = key;
   const css = document.documentElement.style;
-  for (const [k] of PAINT) { const h = HEX(look[k]) || USUAL[k], s = shades(h); for (const x in s) h === USUAL[k] ? css.removeProperty(`--${k}${x}`) : css.setProperty(`--${k}${x}`, s[x]); }
-  if (alike(look.tickets, look.todos)) css.setProperty('--todos-line', 'var(--s-alt)');
+  for (const [k] of PAINT) { const h = HEX(look[k]) || USUAL[k], s = shades(h).css; for (const x in s) h === USUAL[k] ? css.removeProperty(`--${k}${x}`) : css.setProperty(`--${k}${x}`, s[x]); }
+  if (alike(shades(look.tickets).line, shades(look.todos).line)) css.setProperty('--todos-line', 'var(--s-alt)');
   $('meta[name=theme-color]')?.setAttribute('content', HEX(look.night) || USUAL.night);
   /* kept on the device too, so the page opens in the right colours */
   if (S.mode === 'fb' && S.ready && !S.demo && !ed) store.set('lt-look', key);
@@ -407,7 +416,7 @@ function render() {
   const w8 = $('#badge'), nn = loaded ? newT().length + liveTodo().filter(t => t.next && ago(t.next) >= 0).length + openT().filter(t => t.due && ago(t.due) >= 0).length : 0;
   w8.textContent = nn || ''; w8.setAttribute('aria-label', nn ? `${nn} need you` : '');
   if (!loaded && S.gate) showGate(); else delete $('#body').dataset.gate;
-  if (!loaded) { if (!S.gate) $('#body').innerHTML = S.msg ? btn('See it with example data', 'demo', '', '', 'chip') : '<p class="empty">Loading your tickets…</p>'; if ($('#bigs')) $('#bigs').innerHTML = ''; if ($('#pick')) $('#pick').innerHTML = ''; if ($('#flt')) $('#flt').hidden = true; return; }
+  if (!loaded) { if (!S.gate) $('#body').innerHTML = S.unset ? btn('See it with example data', 'demo', '', '', 'chip') : S.msg ? '' : '<p class="empty">Loading your tickets…</p>'; if ($('#bigs')) $('#bigs').innerHTML = ''; if ($('#pick')) $('#pick').innerHTML = ''; if ($('#flt')) $('#flt').hidden = true; return; }
   if ($('#flt')) {
     const size = view === 'recreation' ? D().fun.length : view === 'todos' ? D().todos.length : D().tickets.length; $('#flt').hidden = size < 2;
     const w = $('#fw'), a = $('#fa'), ff = $('#ff');
@@ -452,10 +461,35 @@ function tapWho(v) {
   const e = $('#e_who'), p = folk(e.value), next = v === '' ? [] : v === 'all' ? crew() : p.includes(v) ? p.filter(x => x !== v) : [...p, v];
   e.value = joinUp(next); showWho();
 }
-/* the colour rows in Settings */
-const colourRow = ([k, label], look) => { const own = !swatches(k).some(s => s[0] === look[k]); return `<fieldset class="paint"><legend>${label} <em>${own ? 'Custom' : swatches(k).find(s => s[0] === look[k])[1]}</em></legend><div class="sws">${swatches(k).map(([h, n]) => `<button type="button" class="sw" style="--p:${h}" data-act="paint" data-k="${k}" data-v="${h}" aria-pressed="${h === look[k]}" aria-label="${n}" title="${n}"></button>`).join('')}<label class="sw own${own ? ' set' : ''}" style="--p:${look[k]}" title="Custom"><input type="color" data-paint="${k}" value="${look[k]}" aria-label="${label}, custom colour"></label></div></fieldset>`; };
-const showColours = () => { $('#colours').innerHTML = PAINT.map(p => colourRow(p, ed.look)).join(''); paint(); };
-const setColour = (k, h) => { ed.look = { ...ed.look, [k]: h }; ed.painted = true; showColours(); };
+/* the colour rows in Settings, then the ready-made schemes. Custom opens sliders in the page, not the phone's own popup */
+const ready = (k, h) => swatches(k).find(s => s[0] === h)?.[1], colourName = (k, h) => ready(k, h) || SCHEMES.find(s => s[1][k] === h)?.[0] || 'Custom';
+const colourRow = ([k, label]) => `<fieldset class="paint" data-row="${k}"><legend>${label} <em></em></legend><div class="sws">${swatches(k).map(([h, n]) => `<button type="button" class="sw" style="--p:${h}" data-act="paint" data-k="${k}" data-v="${h}" aria-label="${n}" title="${n}"></button>`).join('')}<button type="button" class="sw own" data-act="mix" data-k="${k}" aria-label="Custom colour for ${label}" title="Custom"></button></div>${ed.mixing === k ? `<div class="mixer">${[['h', 'Colour', 359], ['s', 'Strength', 100], ['l', 'Brightness', 96]].map(([m, l, max]) => `<label>${l}<input type="range" data-mix="${m}" min="${m === 'l' ? 6 : 0}" max="${max}"></label>`).join('')}<div class="row"><b style="background:var(--${k});color:var(--${k}-on)">${label}</b><input type="text" data-mix="hex" maxlength="7" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Colour code"></div></div>` : ''}</fieldset>`;
+const showColours = () => {
+  $('#colours').innerHTML = PAINT.map(colourRow).join('') + `<fieldset><legend>Or pick a scheme</legend><div class="schemes">${SCHEMES.map(([n, s], i) => `<button type="button" class="scheme" data-act="scheme" data-v="${i}"><span style="background:${s.night}">${['tickets', 'todos', 'fun'].map(k => `<i style="background:${s[k]}"></i>`).join('')}</span>${n}</button>`).join('')}</div></fieldset>`;
+  syncColours();
+};
+/* updates what's already on screen, so a slider isn't replaced while it's being dragged */
+function syncColours(typing) {
+  for (const [k] of PAINT) {
+    const row = $(`#colours [data-row=${k}]`), h = ed.look[k], name = colourName(k, h), own = $('.own', row);
+    $('legend em', row).textContent = name; $$('[data-act=paint]', row).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === h));
+    own.classList.toggle('set', !ready(k, h)); own.style.setProperty('--p', h); own.setAttribute('aria-expanded', ed.mixing === k);
+    if (ed.mixing !== k) continue;
+    const [a, s, l] = ed.hsl, m = $('.mixer', row), put = (x, v, g) => { const e = $(`[data-mix=${x}]`, m); e.value = v; e.style.setProperty('--g', g); };
+    put('h', a, `linear-gradient(90deg,${[0, 60, 120, 180, 240, 300, 359].map(x => fromHsl([x, Math.max(s, 40), l < 25 ? 35 : l > 85 ? 80 : l])).join()})`);
+    put('s', s, `linear-gradient(90deg,${fromHsl([a, 0, l])},${fromHsl([a, 100, l])})`); put('l', l, `linear-gradient(90deg,${[6, 50, 96].map(x => fromHsl([a, s, x])).join()})`);
+    if (!typing) $('[data-mix=hex]', m).value = h;
+  }
+  $$('#colours .scheme').forEach((b, i) => b.setAttribute('aria-pressed', PAINT.every(([k]) => SCHEMES[i][1][k] === ed.look[k])));
+  paint();
+}
+function setColours(some) { ed.look = { ...ed.look, ...some }; ed.painted = true; if (some[ed.mixing]) ed.hsl = toHsl(some[ed.mixing]); syncColours(); }
+function openMixer(k) { ed.mixing = ed.mixing === k ? '' : k; ed.hsl = toHsl(ed.look[k]); showColours(); (ed.mixing ? $('#colours [data-mix=h]') : $(`#colours .own[data-k=${k}]`)).focus({ preventScroll: true }); $(`#colours [data-row=${k}]`).scrollIntoView({ block: 'nearest' }); }
+function mixing(e) {
+  const m = e.dataset.mix, k = ed.mixing; if (m === 'hex') { const h = HEX(e.value.trim().replace(/^#?/, '#')); if (!h) return; ed.hsl = toHsl(h); ed.look = { ...ed.look, [k]: h }; }
+  else { ed.hsl['hsl'.indexOf(m)] = +e.value; ed.look = { ...ed.look, [k]: fromHsl(ed.hsl) }; }
+  ed.painted = true; syncColours(m === 'hex');
+}
 const repIn = (v, never) => { const x = rep(v) || { n: 1, u: '' }; return `<div class="row"><input type="text" inputmode="numeric" id="e_rn" name="e_rn" maxlength="3" value="${x.n}" aria-label="How many" class="short"><select id="e_ru" name="e_ru" aria-label="Unit">${opts([['', never], ['d', 'days'], ['w', 'weeks'], ['m', 'months'], ['y', 'years']], x.u)}</select></div>`; };
 const areaIn = v => field('e_area', 'Area', inp('e_area', v, 'list="areas" maxlength="40" autocomplete="off" placeholder="Home, Car, Garden"')) + `<datalist id="areas">${areas().map(a => `<option value="${esc(a)}">`).join('')}</datalist>`;
 const kindRow = (c, t) => `<fieldset><legend>What is it?</legend><div class="opt kinds">${Object.entries(KIND).map(([k, l]) => `<button type="button" class="k-${k}" data-act="kind" data-v="${k}" aria-pressed="${k === c && t.status !== 'new'}">${l}</button>`).join('')}${t.status === 'new' ? '<button type="button" data-act="kind" data-v="wont" aria-pressed="false">Won’t do</button>' : ''}</div></fieldset>`;
@@ -473,7 +507,7 @@ const forms = {
     + `<section class="colours"><h3 id="colT"></h3><p>Only you see these. They follow you to any device where you pick your name.</p><div id="colours"></div></section>`
     + (S.mode === 'fb' ? `<fieldset><legend>Lock</legend><p>Asks for the passkey again on this device.</p><div class="row">${btn('Lock this device', 'lock', '')}</div></fieldset>` : '')
     + `<fieldset><legend>Backup</legend><p>Copy everything as text to keep somewhere safe. Loading a backup adds what’s missing and leaves the rest alone.</p><div class="row wrap">${btn('Copy a backup', 'backup', '')}${btn('Load a backup', 'showload', '')}</div><div id="loadBox" hidden><textarea id="bk" class="box" aria-label="Backup text" placeholder="Paste the backup here"></textarea><div class="row">${btn('Load it', 'load', '')}</div></div></fieldset>`
-    + (S.demo ? '' : `<fieldset><legend>Example data</legend><p>Fill the screens with a made-up household to see how the graphs look. Your own entries are left alone.</p><div class="row">${btn('See it with example data', 'demo', '')}</div></fieldset>`) + `<p class="nil">Life Tickets ${VERSION}</p>`
+    + `<p class="nil">Life Tickets ${VERSION}</p>`
 };
 const TITLES = { tickets: t => t.status === 'new' ? `Still to sort, no. ${t.n}` : `Ticket ${t.n}`, todos: () => 'To-do', fun: () => 'Recreation', cfg: () => 'Settings' };
 function edit(c, id, kept) {
@@ -658,7 +692,7 @@ const acts = {
   open: b => edit(b.dataset.c, b.dataset.id), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), repick, settings: () => S.demo || (S.ready && !S.gate) ? edit('cfg') : S.gate || can(),
   sort: b => { const v = b.dataset.v, id = b.dataset.id; if (v === 'tickets') convert('tickets', id, 'tickets', { status: 'open' }); else if (v === 'wont') setStatus(id, 'wont'); else { F.ask = { id, q: v === 'todos' ? 'often' : 'who' }; render(); $(`[data-act=answer][data-id="${id}"]`)?.focus({ preventScroll: true }); } },
   answer, unask: () => { F.ask = null; render(); }, later: b => { F.ask = { id: b.dataset.id, q: 'later' }; render(); },
-  new: b => can() && edit(b.dataset.c, null), who: b => tapWho(b.dataset.v), paint: b => { const { k, v } = b.dataset; setColour(k, v); $(`#colours [data-k=${k}][data-v="${v}"]`)?.focus(); }, addkid: () => { addKid(); $('#e_kid').focus(); },
+  new: b => can() && edit(b.dataset.c, null), who: b => tapWho(b.dataset.v), paint: b => setColours({ [b.dataset.k]: b.dataset.v }), mix: b => openMixer(b.dataset.k), scheme: b => setColours(SCHEMES[b.dataset.v][1]), addkid: () => { addKid(); $('#e_kid').focus(); },
   opt: b => setField(b.dataset.for, b.dataset.v), kind: b => setKind(b.dataset.v),
   backup, showload: () => { $('#loadBox').hidden = false; $('#bk').focus(); }, load: loadBackup,
   iam: b => { store.set('lt-me', b.dataset.v); render(); }, lock: leave, fresh: () => enter(S.fresh), reload: () => location.reload(),
@@ -678,12 +712,12 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.paint) setColour(t.dataset.paint, HEX(t.value));
+  if (t.dataset.mix) syncColours();
   else if (t.dataset.kid) { const name = t.value.trim(); if (name) setSub('kids', t.dataset.kid, { name, o: cur('kids').find(k => k[0] === t.dataset.kid)?.[1].o || 0 }); else subs(); }
   else if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
   else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort[t.dataset.c] = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; F.pick = null; render(); }
 });
-document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.paint) { paint({ ...ed.look, [e.target.dataset.paint]: HEX(e.target.value) }); e.target.parentNode.style.setProperty('--p', e.target.value); } if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
+document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.mix) mixing(e.target); if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
 document.addEventListener('toggle', e => { const k = e.target.dataset?.k; if (e.target.matches?.('details.tb')) e.target.open ? tbOpen.add(k) : tbOpen.delete(k); }, true);
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.isComposing) return; const id = e.target.id;
@@ -730,7 +764,7 @@ function leave() { for (const k of ['lt-key', 'lt-me', 'lt-look']) store.set(k, 
 async function viaFirebase() {
   S.mode = 'fb';
   try { S.fb = await (await import('./firebase.js')).connect(); const key = store.get('lt-key'); if (key) enter(key); else clear('passkey'); }
-  catch (e) { console.error(e); S.msg = e.message === 'no-config' ? 'This copy isn’t connected to Firebase yet. Add firebase-config.json, as the README describes.' : 'The app could not start. Check your connection and reload the page.'; render(); }
+  catch (e) { console.error(e); S.unset = e.message === 'no-config'; S.msg = S.unset ? 'This copy isn’t connected to Firebase yet. Add firebase-config.json, as the README describes.' : 'The app could not start. Check your connection and reload the page.'; render(); }
 }
 function listen(db) {
   S.db = db; const need = new Set(['tickets', 'todos', 'fun', 'cfg']);
