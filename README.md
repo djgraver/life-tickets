@@ -1,6 +1,6 @@
 # Life Tickets
 
-A small service desk for a household. Tap New in any section: only the description is needed, and every other option is there if you want it. A new item is marked New and stays at the top for a day.
+A small service desk for a household. Tap New in any section: only the description is needed, and every other option is there if you want it. New items come first in every section unless you sort them another way.
 
 It's a plain web page for phone, tablet and computer. Everything is kept in Cloud Firestore. Type the same passkey on each device and they all show the same list, with changes showing up live. It keeps working offline and catches up later.
 

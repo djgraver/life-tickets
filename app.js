@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v4';
+const VERSION = 'v5';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -44,7 +44,7 @@ const KIND = { tickets: 'Ticket', todos: 'To-do', fun: 'Recreation' };
 
 /* ---------- state ---------- */
 const S = { live: { tickets: [], todos: [], fun: [], cfg: {} }, demo: null, ready: false, db: null, mode: '', owner: false, gate: '', msg: '' };
-const F = { q: '', who: '', area: '', sort: 'pri', fun: '', range: '12w', allDone: false, pick: null, ask: null, hot: null };
+const F = { q: '', who: '', area: '', sort: { tickets: 'new', todos: 'new', fun: 'new' }, fun: '', range: '12w', allDone: false, pick: null, ask: null, hot: null };
 let view = 'today', ed = null, lastDay = today();
 const D = () => S.demo || S.live;
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
@@ -192,9 +192,8 @@ const blank = {
 };
 /* ---------- pieces ---------- */
 const who = (w, fun) => { const p = folk(w); return p.length ? `<span class="who"><i style="--p:var(${p.length > 1 ? '--both' : p[0] === 'a' ? '--pa' : p[0] === 'b' ? '--pb' : '--pk'})"></i>${esc(whoWord(w, fun))}</span>` : ''; };
-/* for a day after it's added, a thing is marked New and comes first, so it can't get lost */
+/* a thing is marked New for a day after it's added */
 const fresh = x => x.created > Date.now() - 864e5 && x.status !== 'new' && !SHUT.includes(x.status) && !x.ended;
-const freshOne = (a, b) => (fresh(b) ? b.created : 0) - (fresh(a) ? a.created : 0);
 const tag = x => fresh(x) ? '<span class="nw">New</span>' : '';
 const mark = x => `${x.id === F.hot ? ' hot' : ''}" data-id="${esc(x.id)}"`;
 const due = s => s ? `<span class="${ago(s) > 0 ? 'late' : 'due'}">${dueWord(s)}</span>` : '';
@@ -225,7 +224,7 @@ ${asking(t.id) ? question(t.id) : `<p class="q">What is it?</p><div class="act s
     const n = t.next ? -ago(t.next) : null;
     return `<article class="tk k-todos${t.ended ? ' on' : ''}${mark(t)}><div class="stub days">${t.ended ? '<small>Done</small>' : n === null ? '<small>Any<br>time</small>' : n === 0 ? '<small>Due<br>today</small>' : `${Math.abs(n)}<small>${n < 0 ? (n === -1 ? 'day late' : 'days late') : n === 1 ? 'day' : 'days'}</small>`}</div><div class="bd">${title('todos', t)}
 <div class="meta">${tag(t)}${t.ended ? `<span>Done ${fmt(at(t.ended))}</span>` : due(t.next)}${t.every ? `<span>Repeats ${every(t.every)}</span>` : ''}${t.done[0] && !t.ended ? `<span>Last done ${fmt(t.done[0].d)}</span>` : ''}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}</div>
-${asking(t.id) ? question(t.id, F.ask.q === 'often' ? 'Skip' : 'Back') : `<div class="act">${t.ended ? btn('Reopen', 'todo', t.id) : btn('Done', 'todo', t.id, '', 'main') + btn('Later', 'later', t.id)}${editB('todos', t)}</div>`}</div></article>`;
+${asking(t.id) ? question(t.id) : `<div class="act">${t.ended ? btn('Reopen', 'todo', t.id) : btn('Done', 'todo', t.id, '', 'main') + btn('Later', 'later', t.id)}${editB('todos', t)}</div>`}</div></article>`;
   },
   fun: (f, max) => {
     const d = f.did[0] ? Math.max(0, ago(f.did[0].d)) : null, g = repDays(f.goal);
@@ -240,7 +239,7 @@ const sec = (h, small, body) => `<section class="sec"><h2>${h}${small !== '' ? `
 
 const openT = () => D().tickets.filter(t => t.status !== 'new' && !SHUT.includes(t.status));
 const newT = () => D().tickets.filter(t => t.status === 'new').sort((a, b) => b.created - a.created);
-const toSort = () => { const a = newT(); return a.length ? sec('Still to sort', a.length, `<p class="expl">A <b>ticket</b> is a job with an end. A <b>to-do</b> is small, or comes round again. <b>Recreation</b> is for fun.</p>` + list(a, card.new, 1)) : ''; };
+const toSort = (a = newT()) => { return a.length ? sec('Still to sort', a.length, `<p class="expl">A <b>ticket</b> is a job with an end. A <b>to-do</b> is small, or comes round again. <b>Recreation</b> is for fun.</p>` + list(a, card.new, 1)) : ''; };
 const liveTodo = () => D().todos.filter(t => !t.ended);
 const byDue = (a, b) => (a.next || a.due || '9999') < (b.next || b.due || '9999') ? -1 : 1;
 const byPri = (a, b) => (b.due && ago(b.due) > 0 ? 1 : 0) - (a.due && ago(a.due) > 0 ? 1 : 0) || a.pri - b.pri || (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created;
@@ -259,40 +258,52 @@ const heads = {
 };
 
 /* ---------- bodies ---------- */
-const filters = (c, extra = '') => `<div class="flt" id="flt"><input id="fq" type="search" placeholder="Search" aria-label="Search" value="${esc(F.q)}">${c === 'fun' ? '' : `<select id="fw" aria-label="Whose"></select>`}${extra}</div>`;
+const filters = extra => `<div class="flt" id="flt"><input id="fq" type="search" placeholder="Search" aria-label="Search" value="${esc(F.q)}">${extra}</div>`;
+const SORTS = { tickets: [['new', 'Newest'], ['old', 'Oldest'], ['pri', 'Priority'], ['due', 'Due date']], todos: [['new', 'Newest'], ['old', 'Oldest'], ['due', 'Due date']], fun: [['new', 'Newest'], ['old', 'Oldest'], ['since', 'Longest since']] };
+const sorts = { new: (a, b) => b.created - a.created || b.n - a.n, old: (a, b) => a.created - b.created || a.n - b.n, pri: byPri, due: byDue, since: (a, b) => funAge(b) - funAge(a) };
 const hit = x => (!F.q || [x.title, x.notes, x.area, x.n && String(x.n), ...(x.log || []).map(l => l.t)].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || x.area === F.area);
 const forWho = f => !F.fun || (F.fun === 'many' ? folk(f.who).length > 1 : folk(f.who).includes(F.fun));
-const ideas = (c, arr, have) => { const a = arr.filter(i => !have.some(h => h.title.toLowerCase() === i[0].toLowerCase())); return a.length && have.length < 8 ? sec('Ideas to add', 'tap one', `<div class="chips">${a.map(i => `<button type="button" class="chip" data-act="idea" data-c="${c}" data-t="${esc(i[0])}" data-e="${i[1]}">${esc(i[0])} <small>${every(i[1])}</small></button>`).join('')}</div>`) : ''; };
+/* an idea that was crossed off comes back a month later. The day it was crossed off is saved for everyone */
+const ideaKey = (c, t) => `${c}-${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+const resting = (c, t) => { const d = D().cfg.ideas?.[ideaKey(c, t)]; return !!d && step(d, '1m') > today(); };
+function restIdea(c, t) {
+  if (!can()) return; const k = ideaKey(c, t), put = d => {
+    const all = Object.fromEntries(Object.entries({ ...D().cfg.ideas, [k]: d }).filter(([, v]) => v && step(v, '1m') > today())); D().cfg.ideas = all;
+    if (!S.demo) queue('config/ideas', () => S.db.doc('config/ideas').set(all)); render();
+  };
+  put(today()); toast(`${t} is hidden for a month.`, () => put(''));
+}
+const ideas = (c, arr, have) => { const a = arr.filter(i => !have.some(h => h.title.toLowerCase() === i[0].toLowerCase()) && !resting(c, i[0])); return a.length ? sec('Ideas to add', 'tap one', `<div class="chips">${a.map(i => `<span class="chip"><button type="button" data-act="idea" data-c="${c}" data-t="${esc(i[0])}" data-e="${i[1]}">${esc(i[0])} <small>${every(i[1])}</small></button><button type="button" class="x" data-act="noidea" data-c="${c}" data-t="${esc(i[0])}" aria-label="Hide ${esc(i[0])} for a month" title="Hide for a month">×</button></span>`).join('')}</div>`) : ''; };
 
 const bodies = {
   today: () => {
     const wk = num(today()) + 7, inWk = s => s && num(s) <= wk, now = [], soon = [], used = new Set();
-    for (const t of openT()) if (inWk(t.due)) { (ago(t.due) >= 0 ? now : soon).push([t.due, card.tickets(t), t.id]); used.add(t.id); } else if (t.pri === 0) { now.push([today(), card.tickets(t), t.id]); used.add(t.id); }
-    for (const t of liveTodo()) if (inWk(t.next)) (ago(t.next) >= 0 ? now : soon).push([t.next, card.todos(t), t.id]);
-    const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), left = openT().filter(t => !used.has(t.id) && !fresh(t)).sort(byPri), go = left.filter(t => t.status === 'doing'), rest = left.filter(t => t.status === 'open').slice(0, 4);
-    const seen = new Set([...now, ...soon].map(x => x[2])), added = [...openT(), ...liveTodo(), ...D().fun].filter(x => fresh(x) && !seen.has(x.id)).sort(freshOne), skip = new Set(added.map(x => x.id));
-    const nw = toSort() + (added.length ? sec('Just added', '', list(added, x => 'status' in x ? card.tickets(x) : 'did' in x ? card.fun(x, funMax(D().fun)) : card.todos(x), 1)) : ''), fun = D().fun.filter(f => !skip.has(f.id)).sort((a, b) => funAge(b) - funAge(a)).slice(0, 4), mx = funMax(fun);
+    for (const t of openT()) if (inWk(t.due)) { (ago(t.due) >= 0 ? now : soon).push([t.due, card.tickets(t)]); used.add(t.id); } else if (t.pri === 0) { now.push([today(), card.tickets(t)]); used.add(t.id); }
+    for (const t of liveTodo()) if (inWk(t.next)) (ago(t.next) >= 0 ? now : soon).push([t.next, card.todos(t)]);
+    const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), left = openT().filter(t => !used.has(t.id)).sort(byPri), go = left.filter(t => t.status === 'doing'), rest = left.filter(t => t.status === 'open').slice(0, 4);
+    const nw = toSort(), fun = [...D().fun].sort((a, b) => funAge(b) - funAge(a)).slice(0, 4), mx = funMax(fun);
     return `${nw}<div class="two"><div>${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${rest.length || go.length ? ' Pick something from below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${go.length ? sec('In progress', go.length, list(go, card.tickets)) : ''}${rest.length ? sec('Next up', 'no date set', list(rest, card.tickets) + (openT().length > rest.length ? `<p class="all"><a href="#tickets">See all ${openT().length} open tickets</a></p>` : '')) : ''}</div>
 <div class="side"><div class="charts" style="margin-bottom:26px">${chart('ahead')}</div>${sec('Longest since', '', fun.length ? list(fun, f => card.fun(f, mx)) : '<p class="empty">Add the things you enjoy under <a href="#recreation">Recreation</a> and the ones you have neglected longest show up here.</p>')}</div></div>`;
   },
   tickets: () => {
-    const all = D().tickets.filter(hit), sorts = { pri: byPri, due: byDue, old: (a, b) => a.created - b.created, new: (a, b) => b.created - a.created };
+    const all = D().tickets.filter(hit), how = F.sort.tickets, shut = { ...sorts, new: (x, y) => y.closed - x.closed, old: (x, y) => x.closed - y.closed };
     if (!D().tickets.length) return '<p class="empty">No tickets yet. Tap New ticket to add the first one.</p>';
-    return `${toSort()}<div class="board">${STATUS.map(([k, l]) => {
-      let a = all.filter(t => t.status === k || (k === 'done' && t.status === 'wont')).sort(k === 'done' ? (x, y) => y.closed - x.closed : (x, y) => freshOne(x, y) || sorts[F.sort](x, y)); const n = a.length;
+    return `${toSort(all.filter(t => t.status === 'new').sort(sorts[how]))}<div class="board">${STATUS.map(([k, l]) => {
+      let a = all.filter(t => t.status === k || (k === 'done' && t.status === 'wont')).sort((k === 'done' ? shut : sorts)[how]); const n = a.length;
       if (k === 'done' && !F.allDone) a = a.slice(0, 5);
       return `<section class="col" data-status="${k}"><h2>${k === 'done' ? 'Closed' : l} <small>${n}</small></h2>${a.length ? list(a, card.tickets) : '<p class="nil">None</p>'}${n > a.length ? `<button class="link" type="button" data-act="alldone">Show all ${n}</button>` : ''}</section>`;
     }).join('')}</div>`;
   },
   todos: () => {
-    const a = D().todos.filter(hit), just = a.filter(fresh).sort(freshOne), l = a.filter(t => !t.ended && !just.includes(t)).sort(byDue), wk = num(today()) + 7, g = [[], [], [], [], []];
-    for (const t of l) g[!t.next ? 4 : ago(t.next) > 0 ? 0 : ago(t.next) === 0 ? 1 : num(t.next) <= wk ? 2 : 3].push(t);
+    const a = D().todos.filter(hit), how = F.sort.todos, live = a.filter(t => !t.ended).sort(sorts[how]), wk = num(today()) + 7, g = [[], [], [], [], []];
+    for (const t of live) g[!t.next ? 4 : ago(t.next) > 0 ? 0 : ago(t.next) === 0 ? 1 : num(t.next) <= wk ? 2 : 3].push(t);
     const done = a.filter(t => t.ended).sort((x, y) => y.ended - x.ended).slice(0, 6);
-    return (just.length ? sec('Just added', '', list(just, card.todos, 1)) : '') + ['Overdue', 'Today', 'Next 7 days', 'Later', 'Any time'].map((h, i) => g[i].length ? sec(h, g[i].length, list(g[i], card.todos, 1)) : '').join('') + (l.length || just.length ? '' : `<p class="empty">${D().todos.length ? 'Nothing matches.' : 'Nothing here yet. Tap New to-do to add the first one.'}</p>`) + ideas('todos', TODO_IDEAS, D().todos) + (done.length ? sec('Finished', '', list(done, card.todos, 1)) : '');
+    return (how === 'due' ? ['Overdue', 'Today', 'Next 7 days', 'Later', 'Any time'].map((h, i) => g[i].length ? sec(h, g[i].length, list(g[i], card.todos, 1)) : '').join('') : live.length ? sec('Still to do', live.length, list(live, card.todos, 1)) : '')
+      + (live.length ? '' : `<p class="empty">${D().todos.length ? 'Nothing matches.' : 'Nothing here yet. Tap New to-do to add the first one.'}</p>`) + ideas('todos', TODO_IDEAS, D().todos) + (done.length ? sec('Finished', '', list(done, card.todos, 1)) : '');
   },
   recreation: () => {
-    const a = D().fun.filter(f => forWho(f) && hit(f)).sort((x, y) => freshOne(x, y) || funAge(y) - funAge(x)), mx = funMax(a);
-    return (a.length ? sec('Longest since first', a.some(f => f.goal) ? 'dashed line marks how often you want it' : '', list(a, f => card.fun(f, mx), 1)) : `<p class="empty">${D().fun.length ? 'Nothing matches.' : 'Tap New recreation to add what you enjoy, on your own or together. Tap “Did it today” whenever you do one, and this page counts the days since.'}</p>`) + ideas('fun', FUN_IDEAS, D().fun);
+    const a = D().fun.filter(f => forWho(f) && hit(f)).sort(sorts[F.sort.fun]), mx = funMax(a);
+    return (a.length ? sec('Your list', a.some(f => f.goal) ? 'dashed line marks how often you want it' : a.length, list(a, f => card.fun(f, mx), 1)) : `<p class="empty">${D().fun.length ? 'Nothing matches.' : 'Tap New recreation to add what you enjoy, on your own or together. Tap “Did it today” whenever you do one, and this page counts the days since.'}</p>`) + ideas('fun', FUN_IDEAS, D().fun);
   },
   graphs: () => `<div class="charts">${['flow', 'backlog', 'age', 'chores', 'fun', 'ahead'].map(chart).join('')}</div>`
 };
@@ -375,7 +386,7 @@ function head() {
   document.body.dataset.view = view; $('#head').innerHTML = heads[view]();
   $$('#nav a').forEach(a => a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const v = $('#view'), c = { tickets: 'tickets', todos: 'todos', recreation: 'fun' }[view];
-  v.innerHTML = (c ? filters(c, c === 'fun' ? `<select id="ff" aria-label="Whose recreation"></select>` : `<select id="fa" aria-label="Area"></select>` + (c === 'tickets' ? `<select id="fs" aria-label="Sort by">${opts([['pri', 'Priority'], ['due', 'Due date'], ['old', 'Oldest'], ['new', 'Newest']], F.sort)}</select>` : '')) : '') + '<div id="body"></div>';
+  v.innerHTML = (c ? filters(`<select id="fs" data-c="${c}" aria-label="Sort by">${opts(SORTS[c], F.sort[c])}</select>` + (c === 'fun' ? `<select id="ff" aria-label="Whose recreation"></select>` : `<select id="fw" aria-label="Whose"></select><select id="fa" aria-label="Area"></select>`)) : '') + '<div id="body"></div>';
 }
 const gates = {
   passkey: () => `<form class="gate" id="lock"><h2>What’s the passkey?</h2><label for="pk">Type the same one on each device and they all show the same list.</label><input type="text" id="pk" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="200" required><button>Open</button><p id="pkMsg" role="alert"></p></form>`,
@@ -398,7 +409,7 @@ function render() {
   if (!loaded && S.gate) showGate(); else delete $('#body').dataset.gate;
   if (!loaded) { if (!S.gate) $('#body').innerHTML = S.msg ? btn('See it with example data', 'demo', '', '', 'chip') : '<p class="empty">Loading your tickets…</p>'; if ($('#bigs')) $('#bigs').innerHTML = ''; if ($('#pick')) $('#pick').innerHTML = ''; if ($('#flt')) $('#flt').hidden = true; return; }
   if ($('#flt')) {
-    const size = view === 'recreation' ? D().fun.length : view === 'todos' ? D().todos.length : D().tickets.length; $('#flt').hidden = size < 7;
+    const size = view === 'recreation' ? D().fun.length : view === 'todos' ? D().todos.length : D().tickets.length; $('#flt').hidden = size < 2;
     const w = $('#fw'), a = $('#fa'), ff = $('#ff');
     if (w && w !== f) w.innerHTML = opts([['', 'Everyone'], ...crew().map(p => [p, nameOf(p)])], F.who);
     if (a && a !== f) a.innerHTML = opts([['', 'All areas'], ...areas().map(x => [x, x])], F.area);
@@ -544,8 +555,10 @@ function addNew(c, p) {
   for (const k of ['steps', 'log', 'done', 'did']) if (d[k]) { if (!(k in blank[c]())) delete d[k]; else for (const i in d[k]) if (d[k][i] === null) delete d[k][i]; }
   closeEd(1); F.ask = null; F.q = F.who = F.area = F.fun = ''; F.hot = id; create(c, d, id);
   if (S.live[c] && !S.demo && !find(c, id)) { raw[c][id] = d; S.live[c] = [...S.live[c], norm[c](id, d)]; }
-  if (view !== 'today') { view = SECTION[c]; if (location.hash.slice(1) !== view) history.pushState(null, '', '#' + view); }
-  head(); render(); toast(`${KIND[c]} added.`, () => erase(c, id)); showHot();
+  head(); render();
+  /* Today only lists what needs doing soon. If the new one isn't there, go to where it is */
+  if (view !== SECTION[c] && !(view === 'today' && $('#body .hot'))) { view = SECTION[c]; history.pushState(null, '', '#' + view); head(); render(); }
+  toast(`${KIND[c]} added.`, () => erase(c, id)); showHot();
 }
 /* bring what was just added into view, and light it up for a moment */
 let hotT;
@@ -650,7 +663,7 @@ const acts = {
   backup, showload: () => { $('#loadBox').hidden = false; $('#bk').focus(); }, load: loadBackup,
   iam: b => { store.set('lt-me', b.dataset.v); render(); }, lock: leave, fresh: () => enter(S.fresh), reload: () => location.reload(),
   demo, undemo: () => { S.demo = null; F.pick = F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
-  idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
+  noidea: b => restIdea(b.dataset.c, b.dataset.t), idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
   close: () => closeEd(), discard: () => closeEd(1), stay: () => foot(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep,
   adddid: () => { const v = $('#e_did').value; if (isDay(v) && v <= today()) setSub('did', uid(), { d: v, by: me() }); else toast('Pick a day up to today.'); }, rm: b => setSub(b.dataset.k, b.dataset.i, null)
 };
@@ -668,7 +681,7 @@ document.addEventListener('change', e => {
   if (t.dataset.paint) setColour(t.dataset.paint, HEX(t.value));
   else if (t.dataset.kid) { const name = t.value.trim(); if (name) setSub('kids', t.dataset.kid, { name, o: cur('kids').find(k => k[0] === t.dataset.kid)?.[1].o || 0 }); else subs(); }
   else if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
-  else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; F.pick = null; render(); }
+  else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort[t.dataset.c] = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; F.pick = null; render(); }
 });
 document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.paint) { paint({ ...ed.look, [e.target.dataset.paint]: HEX(e.target.value) }); e.target.parentNode.style.setProperty('--p', e.target.value); } if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
 document.addEventListener('toggle', e => { const k = e.target.dataset?.k; if (e.target.matches?.('details.tb')) e.target.open ? tbOpen.add(k) : tbOpen.delete(k); }, true);
@@ -735,7 +748,7 @@ function listen(db) {
   }, fail));
   stops.push(db.collection('config').onSnapshot(q => {
     const d = Object.fromEntries(q.docs.map(x => [x.id, x.data() || {}]));
-    S.live.cfg = { a: T(d.home?.a), b: T(d.home?.b), kids: map(d.kids, k => ({ name: T(k.name) || 'Child', o: N(k.o) })).filter(k => /^k\w{1,40}$/.test(k.id)).sort((x, y) => x.o - y.o), look: { a: lookFrom(d['look-a']), b: lookFrom(d['look-b']) } };
+    S.live.cfg = { a: T(d.home?.a), b: T(d.home?.b), kids: map(d.kids, k => ({ name: T(k.name) || 'Child', o: N(k.o) })).filter(k => /^k\w{1,40}$/.test(k.id)).sort((x, y) => x.o - y.o), look: { a: lookFrom(d['look-a']), b: lookFrom(d['look-b']) }, ideas: Object.fromEntries(Object.entries(d.ideas || {}).filter(x => isDay(x[1]))) };
     got('cfg', q);
   }, fail));
 }
