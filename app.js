@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v6';
+const VERSION = 'v7';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -44,7 +44,7 @@ const KIND = { tickets: 'Ticket', todos: 'To-do', fun: 'Recreation' };
 
 /* ---------- state ---------- */
 const S = { live: { tickets: [], todos: [], fun: [], cfg: {} }, demo: null, ready: false, db: null, mode: '', owner: false, gate: '', msg: '' };
-const F = { q: '', who: '', area: '', sort: { tickets: 'new', todos: 'new', fun: 'new' }, fun: '', range: '12w', allDone: false, pick: null, ask: null, hot: null };
+const F = { q: '', who: '', area: '', sort: { tickets: 'new', todos: 'due', fun: 'next' }, fun: '', range: '12w', allDone: false, ask: null, hot: null };
 let view = 'today', ed = null, lastDay = today();
 const D = () => S.demo || S.live;
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
@@ -62,10 +62,11 @@ const whoWord = (w, fun) => { const p = folk(w); return p.length > 2 && p.length
 /* saved data is coerced once here, so the rest can trust types */
 const map = (o, f) => o && typeof o === 'object' ? Object.entries(o).filter(([, v]) => v && typeof v === 'object').map(([id, v]) => ({ id, ...f(v) })) : [];
 const T = s => typeof s === 'string' ? s : '', N = n => Number.isFinite(n) ? n : 0, W = s => typeof s === 'string' && /^(all|both|(a|b|k\w{1,40})(\+(a|b|k\w{1,40}))*)$/.test(s) ? s : '', DY = s => isDay(s) ? s : '';
+const stepsOf = o => map(o, v => ({ t: T(v.t), d: !!v.d, o: N(v.o) })).sort((a, b) => a.o - b.o);
 const norm = {
   tickets: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), status: ANY.some(s => s[0] === d.status) ? d.status : 'open', pri: [0, 1, 2, 3].includes(d.pri) ? d.pri : 2, area: T(d.area), who: W(d.who), due: DY(d.due), waiting: T(d.waiting), created: N(d.created), closed: SHUT.includes(d.status) ? N(d.closed) : 0,
-    steps: map(d.steps, v => ({ t: T(v.t), d: !!v.d, o: N(v.o) })).sort((a, b) => a.o - b.o), log: map(d.log, v => ({ t: T(v.t), at: N(v.at), by: W(v.by) })).sort((a, b) => b.at - a.at) }),
-  todos: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), area: T(d.area), who: W(d.who), every: rep(d.every) ? d.every : '', from: d.from === 'due' ? 'due' : 'done', next: DY(d.next), created: N(d.created), ended: N(d.ended),
+    steps: stepsOf(d.steps), log: map(d.log, v => ({ t: T(v.t), at: N(v.at), by: W(v.by) })).sort((a, b) => b.at - a.at) }),
+  todos: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), area: T(d.area), who: W(d.who), every: rep(d.every) ? d.every : '', from: d.from === 'due' ? 'due' : 'done', next: DY(d.next), created: N(d.created), ended: N(d.ended), steps: stepsOf(d.steps),
     done: map(d.done, v => ({ d: DY(v.d), due: DY(v.due), by: W(v.by) })).filter(v => v.d).sort((a, b) => a.d < b.d ? 1 : -1) }),
   fun: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), who: W(d.who) || 'both', goal: rep(d.goal) ? d.goal : '', created: N(d.created),
     did: map(d.did, v => ({ d: DY(v.d), by: W(v.by) })).filter(v => v.d).sort((a, b) => a.d < b.d ? 1 : -1) })
@@ -174,29 +175,31 @@ function convert(c, id, to, extra = {}, edits = {}) {
   move(c, id, to, d); toast(to === 'fun' ? 'Added to recreation.' : to === 'todos' ? (d.every ? `To-do, ${every(d.every)}.` : 'Now a to-do.') : 'Now a ticket.', () => move(to, id, c, was));
   return true;
 }
-function doTodo(id) {
-  const t = find('todos', id); if (!t || !can()) return;
+function doTodo(id, t = find('todos', id)) {
+  if (!t || !can()) return;
   if (t.ended) { patch('todos', id, { ended: null }); return; }
   const k = uid(), now = today(), was = { next: t.next, ended: null };
   let next = '';
   if (t.every) { next = step(t.from === 'due' && t.next ? t.next : now, t.every); while (next <= now) next = step(next, t.every); }
-  patch('todos', id, { done: { [k]: { d: now, due: t.next, by: me() } }, next, ended: t.every ? null : Date.now() });
-  toast(t.every ? `Done. Next one ${fmt(next)}.` : 'Done.', () => patch('todos', id, { ...was, done: { [k]: null } }));
+  /* one that comes round again starts with its steps unticked */
+  const ticked = t.every ? t.steps.filter(s => s.d) : [], tick = d => ticked.length ? { steps: Object.fromEntries(ticked.map(s => [s.id, { d }])) } : {};
+  patch('todos', id, { done: { [k]: { d: now, due: t.next, by: me() } }, next, ended: t.every ? null : Date.now(), ...tick(false) });
+  toast(t.every ? `Done. Next one ${fmt(next)}.` : 'Done.', () => patch('todos', id, { ...was, ...tick(true), done: { [k]: null } }));
 }
 function snooze(id, n) {
   const t = find('todos', id); if (!t || !can()) return;
   const was = t.next, next = day(num(today()) + n);
   patch('todos', id, { next }); toast(`Moved to ${fmt(next)}.`, () => patch('todos', id, { next: was }));
 }
-function didFun(id) {
-  const f = find('fun', id); if (!f || !can()) return;
-  const k = uid(); patch('fun', id, { did: { [k]: { d: today(), by: me() } } }); F.pick = null;
+function didFun(id, f = find('fun', id)) {
+  if (!f || !can()) return;
+  const k = uid(); patch('fun', id, { did: { [k]: { d: today(), by: me() } } });
   toast(`Logged ${f.title}.`, () => patch('fun', id, { did: { [k]: null } }));
 }
 const nextNo = () => Math.max(0, ...['tickets', 'todos', 'fun'].flatMap(c => D()[c].map(t => t.n))) + 1;
 const blank = {
   tickets: () => ({ n: nextNo(), title: '', notes: '', status: 'open', pri: 2, area: '', who: '', due: '', waiting: '', created: Date.now(), closed: null, steps: {}, log: {} }),
-  todos: () => ({ n: nextNo(), title: '', notes: '', area: '', who: '', every: '', from: 'done', next: today(), created: Date.now(), ended: null, done: {} }),
+  todos: () => ({ n: nextNo(), title: '', notes: '', area: '', who: '', every: '', from: 'done', next: today(), created: Date.now(), ended: null, steps: {}, done: {} }),
   fun: () => ({ n: nextNo(), title: '', notes: '', who: 'both', goal: '', created: Date.now(), did: {} })
 };
 /* ---------- pieces ---------- */
@@ -220,26 +223,33 @@ const ASK = {
 const asking = id => F.ask && F.ask.id === id;
 const question = (id, back = 'Back') => { const [q, a] = ASK[F.ask.q](); return `<p class="q">${q}</p><div class="act">${a.map(([k, l]) => btn(l, 'answer', id, `data-v="${esc(k)}"`)).join('')}${btn(back, 'unask', id, '', 'plain')}</div>`; };
 
+/* on Today a card is only a line to read: no buttons, and tapping it opens the item */
+const glance = () => view === 'today';
+const steps = t => t.steps.length ? `<span>${t.steps.filter(s => s.d).length} of ${plural(t.steps.length, 'step')}</span>` : '';
+const meta = s => s ? `<div class="meta">${s}</div>` : '';
 const card = {
-  new: t => `<article class="tk k-new" data-id="${esc(t.id)}"><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
+  new: t => glance() ? `<article class="tk k-new" data-id="${esc(t.id)}"><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}${meta('<span>Is it a ticket, a to-do or recreation?</span>')}</div></article>` : `<article class="tk k-new" data-id="${esc(t.id)}"><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
 ${asking(t.id) ? question(t.id) : `<p class="q">What is it?</p><div class="act sort">${btn('Ticket', 'sort', t.id, 'data-v="tickets"', 'k-tickets')}${btn('To-do', 'sort', t.id, 'data-v="todos"', 'k-todos')}${btn('Recreation', 'sort', t.id, 'data-v="fun"', 'k-fun')}${btn('Won’t do', 'sort', t.id, 'data-v="wont"')}</div>`}</div></article>`,
   tickets: t => {
-    const st = t.steps.filter(s => s.d).length, age = t.created ? ago(at(t.created)) : 0, shut = SHUT.includes(t.status), go = (s, l, cls) => btn(l, 'status', t.id, `data-v="${s}"`, cls);
+    const age = t.created ? ago(at(t.created)) : 0, shut = SHUT.includes(t.status), go = (s, l, cls) => btn(l, 'status', t.id, `data-v="${s}"`, cls);
+    if (glance()) return `<article class="tk k-tickets${mark(t)}><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}${meta(tag(t) + (t.pri !== 2 ? `<span class="pri">${PRI[t.pri]}</span>` : '') + due(t.due) + (t.status === 'waiting' && t.waiting ? `<span>Waiting on ${esc(t.waiting)}</span>` : '') + who(t.who) + steps(t))}</div></article>`;
     return `<article class="tk k-tickets${shut ? ' on' : ''}${mark(t)}${drag ? ' draggable="true"' : ''}><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
-<div class="meta">${tag(t)}${shut ? `<span>${t.status === 'wont' ? 'Won’t do' : 'Done'}${t.closed ? ' ' + fmt(at(t.closed)) : ''}</span>` : `${t.pri !== 2 ? `<span class="pri">${PRI[t.pri]}</span>` : ''}${due(t.due)}${t.status === 'waiting' && t.waiting ? `<span>Waiting on ${esc(t.waiting)}</span>` : ''}`}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${t.steps.length ? `<span>${st} of ${t.steps.length} steps</span>` : ''}${!shut && age ? `<span>${plural(age, 'day')} old</span>` : ''}</div>
+<div class="meta">${tag(t)}${shut ? `<span>${t.status === 'wont' ? 'Won’t do' : 'Done'}${t.closed ? ' ' + fmt(at(t.closed)) : ''}</span>` : `${t.pri !== 2 ? `<span class="pri">${PRI[t.pri]}</span>` : ''}${due(t.due)}${t.status === 'waiting' && t.waiting ? `<span>Waiting on ${esc(t.waiting)}</span>` : ''}`}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}${!shut && age ? `<span>${plural(age, 'day')} old</span>` : ''}</div>
 <div class="act">${shut ? go('open', 'Reopen') : go('done', 'Done', 'main') + (t.status === 'open' ? go('doing', 'Start') : t.status === 'doing' ? go('waiting', 'Waiting') : go('doing', 'Carry on'))}${editB('tickets', t)}</div></div></article>`;
   },
   todos: t => {
-    const n = t.next ? -ago(t.next) : null;
-    return `<article class="tk k-todos${t.ended ? ' on' : ''}${mark(t)}><div class="stub days">${t.ended ? '<small>Done</small>' : n === null ? '<small>Any<br>time</small>' : n === 0 ? '<small>Due<br>today</small>' : `${Math.abs(n)}<small>${n < 0 ? (n === -1 ? 'day late' : 'days late') : n === 1 ? 'day' : 'days'}</small>`}</div><div class="bd">${title('todos', t)}
-<div class="meta">${tag(t)}${t.ended ? `<span>Done ${fmt(at(t.ended))}</span>` : due(t.next)}${t.every ? `<span>Repeats ${every(t.every)}</span>` : ''}${t.done[0] && !t.ended ? `<span>Last done ${fmt(t.done[0].d)}</span>` : ''}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}</div>
+    const n = t.next ? -ago(t.next) : null, stub = `<div class="stub days">${t.ended ? '<small>Done</small>' : n === null ? '<small>Any<br>time</small>' : n === 0 ? '<small>Due<br>today</small>' : `${Math.abs(n)}<small>${n < 0 ? (n === -1 ? 'day late' : 'days late') : n === 1 ? 'day' : 'days'}</small>`}</div>`;
+    if (glance()) return `<article class="tk k-todos${mark(t)}>${stub}<div class="bd">${title('todos', t)}${meta(tag(t) + who(t.who) + steps(t))}</div></article>`;
+    return `<article class="tk k-todos${t.ended ? ' on' : ''}${mark(t)}>${stub}<div class="bd">${title('todos', t)}
+<div class="meta">${tag(t)}${t.ended ? `<span>Done ${fmt(at(t.ended))}</span>` : due(t.next)}${t.every ? `<span>Repeats ${every(t.every)}</span>` : ''}${t.done[0] && !t.ended ? `<span>Last done ${fmt(t.done[0].d)}</span>` : ''}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}</div>
 ${asking(t.id) ? question(t.id) : `<div class="act">${t.ended ? btn('Reopen', 'todo', t.id) : btn('Done', 'todo', t.id, '', 'main') + btn('Later', 'later', t.id)}${editB('todos', t)}</div>`}</div></article>`;
   },
   fun: (f, max) => {
-    const d = f.did[0] ? Math.max(0, ago(f.did[0].d)) : null, g = repDays(f.goal);
-    return `<article class="tk k-fun${mark(f)}><div class="stub days">${d === null ? '<small>Not<br>yet</small>' : d === 0 ? '<small>Today</small>' : `${d}<small>${d === 1 ? 'day' : 'days'}</small>`}</div><div class="bd">${title('fun', f)}
+    const d = f.did[0] ? Math.max(0, ago(f.did[0].d)) : null, g = repDays(f.goal), when = g && d !== null ? due(funNext(f)) : '', stub = `<div class="stub days">${d === null ? '<small>Not<br>yet</small>' : d === 0 ? '<small>Today</small>' : `${d}<small>${d === 1 ? 'day' : 'days'}</small>`}</div>`;
+    if (glance()) return `<article class="tk k-fun${mark(f)}>${stub}<div class="bd">${title('fun', f)}${meta(tag(f) + who(f.who, 1) + when)}</div></article>`;
+    return `<article class="tk k-fun${mark(f)}>${stub}<div class="bd">${title('fun', f)}
 <div class="since" title="${d === null ? 'Not done yet' : plural(d, 'day') + ' since last time'}${g ? `, aiming for ${every(f.goal)}` : ''}"><b style="width:${d === null ? 0 : Math.max(.6, d / max * 100)}%"></b>${g ? `<u style="left:${Math.min(100, g / max * 100)}%"></u>` : ''}</div>
-<div class="meta">${tag(f)}${who(f.who, 1)}${f.did[0] ? `<span>Last ${fmt(f.did[0].d)}</span>` : '<span>Never logged</span>'}${g ? `<span class="${d !== null && d > g ? 'late' : ''}">Aim: ${every(f.goal)}</span>` : ''}</div>
+<div class="meta">${tag(f)}${who(f.who, 1)}${when}${d === null ? '<span>Never logged</span>' : g ? '' : `<span>Last ${fmt(f.did[0].d)}</span>`}${g ? `<span>Aim: ${every(f.goal)}</span>` : ''}</div>
 ${asking(f.id) ? question(f.id, 'Skip') : `<div class="act">${btn('Did it today', 'did', f.id, '', 'main')}${editB('fun', f)}</div>`}</div></article>`;
   }
 };
@@ -248,29 +258,31 @@ const sec = (h, small, body) => `<section class="sec"><h2>${h}${small !== '' ? `
 
 const openT = () => D().tickets.filter(t => t.status !== 'new' && !SHUT.includes(t.status));
 const newT = () => D().tickets.filter(t => t.status === 'new').sort((a, b) => b.created - a.created);
-const toSort = (a = newT()) => { return a.length ? sec('Still to sort', a.length, `<p class="expl">A <b>ticket</b> is a job with an end. A <b>to-do</b> is small, or comes round again. <b>Recreation</b> is for fun.</p>` + list(a, card.new, 1)) : ''; };
+const toSort = (a = newT()) => { return a.length ? sec('Still to sort', a.length, (glance() ? '' : `<p class="expl">A <b>ticket</b> is a job with an end. A <b>to-do</b> is small, or comes round again. <b>Recreation</b> is for fun.</p>`) + list(a, card.new, !glance())) : ''; };
 const liveTodo = () => D().todos.filter(t => !t.ended);
 const byDue = (a, b) => (a.next || a.due || '9999') < (b.next || b.due || '9999') ? -1 : 1;
 const byPri = (a, b) => (b.due && ago(b.due) > 0 ? 1 : 0) - (a.due && ago(a.due) > 0 ? 1 : 0) || a.pri - b.pri || (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created;
+/* recreation with an aim is next due that long after the last time, or from the day it was added if it's never been done */
+const funNext = f => !f.goal ? '' : f.did[0] ? step(f.did[0].d, f.goal) : f.created ? at(f.created) : today();
 const funAge = f => f.did[0] ? ago(f.did[0].d) : Infinity;
 const funMax = a => Math.max(30, ...a.map(f => Math.max(f.did[0] ? ago(f.did[0].d) : 0, repDays(f.goal)))) * 1.04;
-const lastTogether = () => { const d = D().fun.filter(f => ['a', 'b'].every(p => folk(f.who).includes(p))).flatMap(f => f.did.map(x => x.d)).sort(); return d.length ? Math.max(0, ago(d[d.length - 1])) : null; };
+
 
 /* ---------- heads (built once per view, numbers refreshed on each render) ---------- */
 const newB = (c, label) => `<button type="button" class="newb" data-act="new" data-c="${c}"><span aria-hidden="true">+</span> ${label}</button>`;
 const heads = {
-  today: () => `<div class="hrow"><div><h1>Today</h1><p class="sub" id="date"></p></div>${newB('tickets', 'New')}</div><div class="bigs" id="bigs"></div>`,
+  today: () => `<div class="hrow"><div><h1>Today</h1><p class="sub" id="date"></p></div>${newB('tickets', 'New')}</div>`,
   tickets: () => `<div class="hrow"><div><h1>Tickets</h1><p class="sub">Jobs with a start and a finish.</p></div>${newB('tickets', 'New ticket')}</div>`,
   todos: () => `<div class="hrow"><div><h1>To-do</h1><p class="sub">Small jobs, and the ones that keep coming round.</p></div>${newB('todos', 'New to-do')}</div>`,
-  recreation: () => `<div class="hrow"><div><h1>Recreation</h1><p class="sub">What you enjoy, and how long since you last did it.</p></div>${newB('fun', 'New recreation')}</div><div id="pick"></div>`,
+  recreation: () => `<div class="hrow"><div><h1>Recreation</h1><p class="sub">What you enjoy, and how long since you last did it.</p></div>${newB('fun', 'New recreation')}</div>`,
   graphs: () => `<h1>Graphs</h1><p class="sub">How you’re getting on.</p><div class="seg" role="group" aria-label="Time range">${[['12w', '12 weeks'], ['6m', '6 months'], ['12m', '12 months']].map(([k, l]) => `<button type="button" data-act="range" data-v="${k}" aria-pressed="${F.range === k}">${l}</button>`).join('')}</div>`
 };
 
 /* ---------- bodies ---------- */
 const filters = extra => `<div class="flt" id="flt"><input id="fq" type="search" placeholder="Search" aria-label="Search" value="${esc(F.q)}">${extra}</div>`;
-const SORTS = { tickets: [['new', 'Newest'], ['old', 'Oldest'], ['pri', 'Priority'], ['due', 'Due date']], todos: [['new', 'Newest'], ['old', 'Oldest'], ['due', 'Due date']], fun: [['new', 'Newest'], ['old', 'Oldest'], ['since', 'Longest since']] };
-const sorts = { new: (a, b) => b.created - a.created || b.n - a.n, old: (a, b) => a.created - b.created || a.n - b.n, pri: byPri, due: byDue, since: (a, b) => funAge(b) - funAge(a) };
-const hit = x => (!F.q || [x.title, x.notes, x.area, x.n && String(x.n), ...(x.log || []).map(l => l.t)].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || x.area === F.area);
+const SORTS = { tickets: [['new', 'Newest'], ['old', 'Oldest'], ['pri', 'Priority'], ['due', 'Due date']], todos: [['due', 'Due date'], ['new', 'Newest'], ['old', 'Oldest']], fun: [['next', 'Next due'], ['since', 'Longest since'], ['new', 'Newest'], ['old', 'Oldest']] };
+const sorts = { new: (a, b) => b.created - a.created || b.n - a.n, old: (a, b) => a.created - b.created || a.n - b.n, pri: byPri, due: byDue, since: (a, b) => funAge(b) - funAge(a), next: (a, b) => (funNext(a) || '9999').localeCompare(funNext(b) || '9999') || funAge(b) - funAge(a) || b.created - a.created };
+const hit = x => (!F.q || [x.title, x.notes, x.area, x.n && String(x.n), ...(x.log || []).map(l => l.t), ...(x.steps || []).map(s => s.t)].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || x.area === F.area);
 const forWho = f => !F.fun || (F.fun === 'many' ? folk(f.who).length > 1 : folk(f.who).includes(F.fun));
 /* an idea that was crossed off comes back a month later. The day it was crossed off is saved for everyone */
 const ideaKey = (c, t) => `${c}-${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
@@ -290,9 +302,9 @@ const bodies = {
     for (const t of openT()) if (inWk(t.due)) { (ago(t.due) >= 0 ? now : soon).push([t.due, card.tickets(t)]); used.add(t.id); } else if (t.pri === 0) { now.push([today(), card.tickets(t)]); used.add(t.id); }
     for (const t of liveTodo()) if (inWk(t.next)) (ago(t.next) >= 0 ? now : soon).push([t.next, card.todos(t)]);
     const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), left = openT().filter(t => !used.has(t.id)).sort(byPri), go = left.filter(t => t.status === 'doing'), rest = left.filter(t => t.status === 'open').slice(0, 4);
-    const nw = toSort(), fun = [...D().fun].sort((a, b) => funAge(b) - funAge(a)).slice(0, 4), mx = funMax(fun);
-    return `${nw}<div class="two"><div>${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${rest.length || go.length ? ' Pick something from below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${go.length ? sec('In progress', go.length, list(go, card.tickets)) : ''}${rest.length ? sec('Next up', 'no date set', list(rest, card.tickets) + (openT().length > rest.length ? `<p class="all"><a href="#tickets">See all ${openT().length} open tickets</a></p>` : '')) : ''}</div>
-<div class="side"><div class="charts" style="margin-bottom:26px">${chart('ahead')}</div>${sec('Longest since', '', fun.length ? list(fun, f => card.fun(f, mx)) : '<p class="empty">Add the things you enjoy under <a href="#recreation">Recreation</a> and the ones you have neglected longest show up here.</p>')}</div></div>`;
+    const fun = [...D().fun].sort(sorts.next).slice(0, 4);
+    return `<div class="two"><div>${toSort()}${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${rest.length || go.length ? ' Pick something from below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${go.length ? sec('In progress', go.length, list(go, card.tickets)) : ''}${rest.length ? sec('Next up', 'no date set', list(rest, card.tickets) + `<p class="all"><a href="#tickets">See all ${plural(openT().length, 'open ticket')}</a></p>`) : ''}</div>
+<div class="side">${sec('Recreation', 'next due', fun.length ? list(fun, card.fun) : '<p class="empty">Add the things you enjoy under <a href="#recreation">Recreation</a> and the ones that are due show up here.</p>')}<div class="charts">${chart('ahead')}</div></div></div>`;
   },
   tickets: () => {
     const all = D().tickets.filter(hit), how = F.sort.tickets, shut = { ...sorts, new: (x, y) => y.closed - x.closed, old: (x, y) => x.closed - y.closed };
@@ -416,7 +428,7 @@ function render() {
   const w8 = $('#badge'), nn = loaded ? newT().length + liveTodo().filter(t => t.next && ago(t.next) >= 0).length + openT().filter(t => t.due && ago(t.due) >= 0).length : 0;
   w8.textContent = nn || ''; w8.setAttribute('aria-label', nn ? `${nn} need you` : '');
   if (!loaded && S.gate) showGate(); else delete $('#body').dataset.gate;
-  if (!loaded) { if (!S.gate) $('#body').innerHTML = S.unset ? btn('See it with example data', 'demo', '', '', 'chip') : S.msg ? '' : '<p class="empty">Loading your tickets…</p>'; if ($('#bigs')) $('#bigs').innerHTML = ''; if ($('#pick')) $('#pick').innerHTML = ''; if ($('#flt')) $('#flt').hidden = true; return; }
+  if (!loaded) { if (!S.gate) $('#body').innerHTML = S.unset ? btn('See it with example data', 'demo', '', '', 'chip') : S.msg ? '' : '<p class="empty">Loading your tickets…</p>'; if ($('#flt')) $('#flt').hidden = true; return; }
   if ($('#flt')) {
     const size = view === 'recreation' ? D().fun.length : view === 'todos' ? D().todos.length : D().tickets.length; $('#flt').hidden = size < 2;
     const w = $('#fw'), a = $('#fa'), ff = $('#ff');
@@ -424,30 +436,13 @@ function render() {
     if (a && a !== f) a.innerHTML = opts([['', 'All areas'], ...areas().map(x => [x, x])], F.area);
     if (ff && ff !== f) ff.innerHTML = opts([['', 'All recreation'], ['many', 'Together'], ...crew().map(p => [p, nameOf(p)])], F.fun);
   }
-  const o = openT(), od = o.filter(t => t.due && ago(t.due) > 0).length, dueNow = liveTodo().filter(t => t.next && ago(t.next) >= 0).length, tg = lastTogether();
-  if (view === 'today') {
-    $('#date').textContent = local(today()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-    $('#bigs').innerHTML = `<a class="big k-tickets" href="#tickets"><b>${o.length}</b><span>open ${o.length === 1 ? 'ticket' : 'tickets'}${od ? `, ${od} overdue` : ''}</span></a><a class="big k-todos" href="#todos"><b>${dueNow}</b><span>${dueNow === 1 ? 'to-do' : 'to-dos'} due now</span></a><a class="big k-fun" href="#recreation"><b>${tg ?? '–'}</b><span>${tg === null ? 'nothing logged together yet' : `${tg === 1 ? 'day' : 'days'} since fun together`}</span></a>`;
-  }
-  if (view === 'recreation') pick();
+  if (view === 'today') $('#date').textContent = local(today()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   if (view === 'graphs') $$('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === F.range));
   $('#body').innerHTML = bodies[view]();
   chartRO.disconnect(); $('#tip').style.display = 'none'; $$('svg[data-ch]').forEach(s => chartRO.observe(s));
   if (key && key[0]) $$(`#body [data-act="${key[0]}"]`).find(x => x.dataset.id === key[1] && x.dataset.v === key[2])?.focus({ preventScroll: true });
 }
 const areas = () => [...new Set([...AREAS, ...D().tickets.map(t => t.area), ...D().todos.map(t => t.area)])].filter(Boolean);
-function pick() {
-  const a = D().fun.filter(forWho), el = $('#pick'); if (!a.length) { el.innerHTML = ''; return; }
-  let f = a.find(x => x.id === F.pick);
-  if (!f) { f = [...a].sort((x, y) => score(y) - score(x))[0]; F.pick = f.id; }
-  const d = f.did[0] ? ago(f.did[0].d) : null;
-  el.innerHTML = `<p class="date">How about this one?</p><div class="pick"><strong>Admit<br>${['one', 'one', 'two', 'three', 'four', 'five', 'six'][folk(f.who).length] || 'all'}</strong><div><h2>${esc(f.title)}</h2><div class="meta">${who(f.who, 1)}<span>${d === null ? 'Never logged' : d === 0 ? 'Done today' : `${plural(d, 'day')} since last time`}</span></div><div class="act">${btn('Did it today', 'did', f.id, '', 'main')}${a.length > 1 ? btn('Another', 'repick', '') : ''}</div></div></div>`;
-}
-const score = f => (f.did[0] ? ago(f.did[0].d) : 120) / (repDays(f.goal) || 45);
-function repick() {
-  const a = D().fun.filter(f => forWho(f) && f.id !== F.pick), w = a.map(f => .15 + score(f)); let r = Math.random() * sum(w), i = 0;
-  while (i < a.length - 1 && (r -= w[i]) > 0) i++; F.pick = a[i].id; pick();
-}
 
 /* ---------- editor ---------- */
 const field = (id, label, inner, hint = '') => `<label class="f" for="${id}">${label}${hint ? ` <em>${hint}</em>` : ''}${inner}</label>`;
@@ -495,11 +490,13 @@ const areaIn = v => field('e_area', 'Area', inp('e_area', v, 'list="areas" maxle
 const kindRow = (c, t) => `<fieldset><legend>What is it?</legend><div class="opt kinds">${Object.entries(KIND).map(([k, l]) => `<button type="button" class="k-${k}" data-act="kind" data-v="${k}" aria-pressed="${k === c && t.status !== 'new'}">${l}</button>`).join('')}${t.status === 'new' ? '<button type="button" data-act="kind" data-v="wont" aria-pressed="false">Won’t do</button>' : ''}</div></fieldset>`;
 const desc = t => field('e_title', 'Description', `<textarea id="e_title" name="e_title" class="ti" rows="2" maxlength="500">${esc(t.title)}</textarea>`);
 const more = (label, v) => field('e_notes', label, `<textarea id="e_notes" name="e_notes" maxlength="8000">${esc(v)}</textarea>`);
+const stepsIn = '<fieldset><legend>Steps</legend><div id="steps"></div><div class="row"><input type="text" id="e_step" maxlength="200" placeholder="Add a step" aria-label="Add a step"><button type="button" data-act="addstep">Add</button></div></fieldset>';
+const doneB = (t, label) => t.id ? `<button type="button" class="doit" data-act="edone">${label}</button>` : '';
 const forms = {
   tickets: t => desc(t) + kindRow('tickets', t) + (t.status === 'new' ? more('More detail', t.notes) : pickOne('e_status', 'Where is it up to?', [...STATUS, ['wont', 'Won’t do']], t.status) + `<div id="waitBox"${t.status === 'waiting' ? '' : ' hidden'}>${field('e_waiting', 'Waiting on', inp('e_waiting', t.waiting, 'maxlength="120"'))}</div>` + pickOne('e_pri', 'Priority', PRI.map((p, i) => [i, p]), t.pri) + whoIn('Whose job is it?', t.who) + `<div class="g2">${field('e_due', 'Due', inp('e_due', t.due, 'type="date"'))}<div>${areaIn(t.area)}</div></div>` + more('More detail', t.notes)
-    + `<fieldset><legend>Steps</legend><div id="steps"></div><div class="row"><input type="text" id="e_step" maxlength="200" placeholder="Add a step" aria-label="Add a step"><button type="button" data-act="addstep">Add</button></div></fieldset><fieldset><legend>Work notes</legend><div class="row"><input type="text" id="e_note" maxlength="1000" placeholder="What happened?" aria-label="New work note"><button type="button" data-act="addnote">Add</button></div><div id="log"></div></fieldset>`),
-  todos: t => desc(t) + kindRow('todos', t) + `<fieldset><legend>How often?</legend>${repIn(t.every, 'Just once')}</fieldset><div class="g2">${field('e_next', t.id ? 'Next due' : 'First due', inp('e_next', t.next, 'type="date"'))}<div>${areaIn(t.area)}</div></div>` + whoIn('Whose job is it?', t.who) + pickOne('e_from', 'Count the next one from', [['done', 'The day it’s done'], ['due', 'The day it was due']], t.from) + more('More detail', t.notes) + (t.id ? '<fieldset><legend>Times it was done</legend><div id="hist"></div></fieldset>' : ''),
-  fun: f => desc(f) + kindRow('fun', f) + whoIn('Who is it for?', f.who, 1) + `<fieldset><legend>How often would you like to?</legend>${repIn(f.goal, 'No target')}</fieldset>` + more('Notes', f.notes)
+    + stepsIn + `<fieldset><legend>Work notes</legend><div class="row"><input type="text" id="e_note" maxlength="1000" placeholder="What happened?" aria-label="New work note"><button type="button" data-act="addnote">Add</button></div><div id="log"></div></fieldset>`),
+  todos: t => doneB(t, t.ended ? 'Reopen' : 'Done') + desc(t) + kindRow('todos', t) + stepsIn + `<fieldset><legend>How often?</legend>${repIn(t.every, 'Just once')}</fieldset><div class="g2">${field('e_next', t.id ? 'Next due' : 'First due', inp('e_next', t.next, 'type="date"'))}<div>${areaIn(t.area)}</div></div>` + whoIn('Whose job is it?', t.who) + pickOne('e_from', 'Count the next one from', [['done', 'The day it’s done'], ['due', 'The day it was due']], t.from) + more('More detail', t.notes) + (t.id ? '<fieldset><legend>Times it was done</legend><div id="hist"></div></fieldset>' : ''),
+  fun: f => doneB(f, 'Did it today') + desc(f) + kindRow('fun', f) + whoIn('Who is it for?', f.who, 1) + `<fieldset><legend>How often would you like to?</legend>${repIn(f.goal, 'No target')}</fieldset>` + more('Notes', f.notes)
     + `<fieldset><legend>Times you did it</legend><div class="row"><input type="date" id="e_did" max="${today()}" value="${today()}" aria-label="Date you did it"><button type="button" data-act="adddid">Add</button></div><div id="hist"></div></fieldset>`,
   cfg: c => `<div class="g2">${field('e_a', me() === 'b' ? 'Your partner' : 'Your name', inp('e_a', c.a || '', 'maxlength="24"'))}${field('e_b', me() === 'b' ? 'Your name' : 'Your partner', inp('e_b', c.b || '', 'maxlength="24"'))}</div>`
     + `<fieldset><legend>Children</legend><p>They don’t use the app themselves, but you can give them jobs and pick them for recreation.</p><div id="kids"></div><div class="row"><input type="text" id="e_kid" maxlength="24" autocomplete="off" placeholder="Child’s first name" aria-label="Child’s first name"><button type="button" data-act="addkid">Add</button></div></fieldset>`
@@ -537,13 +534,14 @@ const toggleWait = () => { const w = $('#waitBox'); if (w) w.hidden = $('#e_stat
 const cur = k => { const m = Object.fromEntries((ed.x[k] || []).map(({ id, ...v }) => [id, v])); for (const i in ed.sub[k] || {}) { if (ed.sub[k][i] === null) delete m[i]; else m[i] = { ...m[i], ...ed.sub[k][i] }; } return Object.entries(m); };
 const setSub = (k, i, v) => { (ed.sub[k] ||= {})[i] = v && ed.sub[k][i] ? { ...ed.sub[k][i], ...v } : v; subs(); };
 function subs() {
+  keepStep();
   const when = ms => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-  if ($('#steps')) $('#steps').innerHTML = cur('steps').sort((a, b) => a[1].o - b[1].o).map(([i, s]) => `<div class="li"><label><input type="checkbox" data-step="${esc(i)}"${s.d ? ' checked' : ''}><span>${esc(s.t)}</span></label><button type="button" data-act="rm" data-k="steps" data-i="${esc(i)}" aria-label="Remove step ${esc(s.t)}">Remove</button></div>`).join('');
+  if ($('#steps')) $('#steps').innerHTML = cur('steps').sort((a, b) => a[1].o - b[1].o).map(([i, s]) => `<div class="li step" data-i="${esc(i)}"><button type="button" class="grip" aria-label="Move ${esc(s.t)}. Drag it, or use the up and down arrow keys."></button>${ed.step === i ? `<input type="text" id="e_text" maxlength="200" enterkeyhint="done" value="${esc(s.t)}" aria-label="Step"><button type="button" data-act="stepok">OK</button>` : `<label><input type="checkbox" data-step="${esc(i)}"${s.d ? ' checked' : ''}><span>${esc(s.t)}</span></label><button type="button" data-act="stepedit" aria-label="Edit ${esc(s.t)}">Edit</button>`}<button type="button" class="x" data-act="rm" data-k="steps" data-i="${esc(i)}" aria-label="Remove ${esc(s.t)}" title="Remove">×</button></div>`).join('');
   if ($('#log')) $('#log').innerHTML = cur('log').sort((a, b) => b[1].at - a[1].at).map(([i, l]) => `<div class="li"><p>${esc(l.t)}<small>${esc(l.by ? nameOf(l.by) : '')} ${when(l.at)}</small></p><button type="button" data-act="rm" data-k="log" data-i="${esc(i)}" aria-label="Remove note">Remove</button></div>`).join('');
   if ($('#kids')) $('#kids').innerHTML = cur('kids').sort((a, b) => a[1].o - b[1].o).map(([i, k]) => `<div class="li"><input type="text" data-kid="${esc(i)}" maxlength="24" value="${esc(k.name)}" aria-label="Child’s name"><button type="button" data-act="rm" data-k="kids" data-i="${esc(i)}" aria-label="Remove ${esc(k.name)}">Remove</button></div>`).join('');
   if ($('#hist')) { const k = ed.c === 'fun' ? 'did' : 'done', a = cur(k).sort((x, y) => x[1].d < y[1].d ? 1 : -1); $('#hist').innerHTML = a.slice(0, 60).map(([i, h]) => `<div class="li"><p>${fmt(h.d)}<small>${esc(h.by ? 'Logged by ' + nameOf(h.by) : '')}${h.due && h.d > h.due ? `${h.by ? ', ' : ''}${plural(num(h.d) - num(h.due), 'day')} late` : ''}</small></p><button type="button" data-act="rm" data-k="${k}" data-i="${esc(i)}" aria-label="Remove ${fmt(h.d)}">Remove</button></div>`).join('') || '<p class="nil">Nothing logged yet.</p>'; }
 }
-const dirty = () => ed && (JSON.stringify(vals()) !== JSON.stringify(ed.was) || Object.keys(ed.sub).length || $('#e_note')?.value.trim() || $('#e_step')?.value.trim() || $('#e_kid')?.value.trim() || ed.painted || $('#bk')?.value.trim());
+const dirty = () => ed && (keepStep(), JSON.stringify(vals()) !== JSON.stringify(ed.was) || Object.keys(ed.sub).length || $('#e_note')?.value.trim() || $('#e_step')?.value.trim() || $('#e_kid')?.value.trim() || ed.painted || $('#bk')?.value.trim());
 function closeEd(force) {
   if (!ed) return;
   if (!force && ed.leaving) { foot(); return; }
@@ -554,7 +552,7 @@ function closeEd(force) {
 function changes() {
   const v = vals(), { c, x } = ed; if (!v.e_title.trim()) { $('#e_title').focus(); toast('Add a description first.'); return null; }
   if (c === 'fun' && !v.e_who) { $('#whos button').focus(); toast('Pick who it’s for first.'); return null; }
-  addNote(); addStep();
+  keepStep(); addNote(); addStep();
   const gap = () => { const n = parseInt(v.e_rn), u = v.e_ru; return u ? (n > 0 ? n : 1) + u : ''; }, w = { title: v.e_title.trim(), notes: v.e_notes };
   if (v.e_who !== undefined) w.who = v.e_who;
   if (c === 'tickets' && v.e_status) Object.assign(w, { status: v.e_status, pri: +v.e_pri, due: DY(v.e_due), area: v.e_area.trim(), waiting: v.e_waiting.trim() });
@@ -617,6 +615,34 @@ function setKind(to) {
 }
 const addNote = () => { const e = $('#e_note'); if (e && e.value.trim()) { setSub('log', uid(), { t: e.value.trim(), at: Date.now(), by: me() }); e.value = ''; } };
 const addKid = () => { const e = $('#e_kid'), name = e?.value.trim(); if (name) { setSub('kids', 'k' + uid(), { name, o: Date.now() }); e.value = ''; } };
+/* a step being reworded: hold on to what's typed, even if something else redraws the list */
+const keepStep = () => { const e = $('#e_text'), i = e?.closest('.step').dataset.i, t = e?.value.trim(), x = t && cur('steps').find(s => s[0] === i); if (x && t !== x[1].t) (ed.sub.steps ||= {})[i] = { ...ed.sub.steps[i], t }; };
+const stepRow = i => $(`#steps [data-i="${CSS.escape(i)}"]`);
+function editStep(i) { keepStep(); const was = ed.step; ed.step = i; subs(); if (i) { const e = $('#e_text'); e.focus(); e.setSelectionRange(e.value.length, e.value.length); } else stepRow(was)?.querySelector('[data-act=stepedit]')?.focus(); }
+function orderSteps(ids) {
+  const at = Object.fromEntries(cur('steps')); keepStep();
+  ids.forEach((i, n) => { if (at[i].o !== n + 1) (ed.sub.steps ||= {})[i] = { ...ed.sub.steps[i], o: n + 1 }; }); subs();
+}
+/* press the handle and drag. The neighbours move around the row, so the finger never loses it */
+function dragStep(e, grip) {
+  const row = grip.closest('.step'), list = row.parentNode, pane = $('#ed .db'), order = () => [...list.children].map(x => x.dataset.i), was = order().join();
+  const from = e.clientY; let y = from, y0 = y + pane.scrollTop, frame; e.preventDefault(); keepStep(); grip.focus({ preventScroll: true }); grip.setPointerCapture(e.pointerId); row.classList.add('lift');
+  const place = () => {
+    let d = y + pane.scrollTop - y0;
+    for (;;) {
+      const n = row.nextElementSibling, p = row.previousElementSibling;
+      if (n && d > n.offsetHeight / 2) { row.before(n); y0 += n.offsetHeight; d -= n.offsetHeight; }
+      else if (p && d < -p.offsetHeight / 2) { row.after(p); y0 -= p.offsetHeight; d += p.offsetHeight; } else break;
+    }
+    row.style.transform = `translateY(${d}px)`;
+  };
+  const roll = () => { const r = pane.getBoundingClientRect(), by = y < Math.min(from, r.top + 48) ? -7 : y > Math.max(from, r.bottom - 48) ? 7 : 0; if (by) { pane.scrollTop += by; place(); } frame = requestAnimationFrame(roll); };
+  const end = () => {
+    cancelAnimationFrame(frame); grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; row.classList.remove('lift'); row.style.transform = '';
+    if (ed && order().join() !== was) { const i = row.dataset.i; orderSteps(order()); $('.grip', stepRow(i)).focus({ preventScroll: true }); }
+  };
+  grip.onpointermove = v => { y = v.clientY; place(); }; grip.onpointerup = grip.onpointercancel = end; roll();
+}
 const addStep = () => { const e = $('#e_step'); if (e && e.value.trim()) { setSub('steps', uid(), { t: e.value.trim(), d: false, o: Date.now() }); e.value = ''; } };
 
 /* ---------- backup ---------- */
@@ -658,7 +684,7 @@ function demo() {
   });
   demoRaw.todos.o1 = { title: 'Return the library books', every: '', area: 'Family', who: 'b', next: d(1), created: ms(4), done: {} };
   [['Dinner out', 'both', '1m', 19, 34], ['Walk somewhere new', 'both', '2w', 31, 24], ['Film night', 'both', '2w', 6, 13], ['Weekend away', 'both', '3m', 118, 100], ['Board games', 'both', '1m', 52, 40], ['Drive the vintage car', 'a', '1m', 63, 38], ['Fishing', 'a', '2m', 27, 66], ['Yoga class', 'b', '1w', 4, 9], ['Lunch with friends', 'b', '1m', 22, 30], ['Pottery', 'b', '2m', 88, 55]].forEach(([title, w, goal, last, gap], i) => { const did = {}; let x = last, k = 0; while (x < 365) { did['h' + k++] = { d: d(-x), by: w === 'both' ? 'a' : w }; x += Math.max(2, Math.round(gap * (.6 + R() * .8))); } demoRaw.fun['f' + i] = { title, who: w, goal, created: ms(365), did }; });
-  S.demo = { tickets: [], todos: [], fun: [], cfg: { a: S.live.cfg.a || 'Me', b: S.live.cfg.b || 'Partner', kids: S.live.cfg.kids || [], look: S.live.cfg.look || {} } }; F.pick = F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); demoSync(); scrollTo(0, 0);
+  S.demo = { tickets: [], todos: [], fun: [], cfg: { a: S.live.cfg.a || 'Me', b: S.live.cfg.b || 'Partner', kids: S.live.cfg.kids || [], look: S.live.cfg.look || {} } }; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); demoSync(); scrollTo(0, 0);
 }
 
 /* ---------- events ---------- */
@@ -689,17 +715,21 @@ function introduce() {
   store.set('lt-me', k); saveCfg(k === 'a' ? { a: mine, b: other } : { a: other, b: mine });
 }
 const acts = {
-  open: b => edit(b.dataset.c, b.dataset.id), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), repick, settings: () => S.demo || (S.ready && !S.gate) ? edit('cfg') : S.gate || can(),
+  open: b => edit(b.dataset.c, b.dataset.id), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), settings: () => S.demo || (S.ready && !S.gate) ? edit('cfg') : S.gate || can(),
   sort: b => { const v = b.dataset.v, id = b.dataset.id; if (v === 'tickets') convert('tickets', id, 'tickets', { status: 'open' }); else if (v === 'wont') setStatus(id, 'wont'); else { F.ask = { id, q: v === 'todos' ? 'often' : 'who' }; render(); $(`[data-act=answer][data-id="${id}"]`)?.focus({ preventScroll: true }); } },
   answer, unask: () => { F.ask = null; render(); }, later: b => { F.ask = { id: b.dataset.id, q: 'later' }; render(); },
   new: b => can() && edit(b.dataset.c, null), who: b => tapWho(b.dataset.v), paint: b => setColours({ [b.dataset.k]: b.dataset.v }), mix: b => openMixer(b.dataset.k), scheme: b => setColours(SCHEMES[b.dataset.v][1]), addkid: () => { addKid(); $('#e_kid').focus(); },
   opt: b => setField(b.dataset.for, b.dataset.v), kind: b => setKind(b.dataset.v),
   backup, showload: () => { $('#loadBox').hidden = false; $('#bk').focus(); }, load: loadBackup,
   iam: b => { store.set('lt-me', b.dataset.v); render(); }, lock: leave, fresh: () => enter(S.fresh), reload: () => location.reload(),
-  demo, undemo: () => { S.demo = null; F.pick = F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
+  demo, undemo: () => { S.demo = null; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
   noidea: b => restIdea(b.dataset.c, b.dataset.t), idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
-  close: () => closeEd(), discard: () => closeEd(1), stay: () => foot(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep,
-  adddid: () => { const v = $('#e_did').value; if (isDay(v) && v <= today()) setSub('did', uid(), { d: v, by: me() }); else toast('Pick a day up to today.'); }, rm: b => setSub(b.dataset.k, b.dataset.i, null)
+  close: () => closeEd(), discard: () => closeEd(1), stay: () => foot(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep, stepedit: b => editStep(b.closest('.step').dataset.i), stepok: () => editStep(''),
+  edone: () => {
+    const { c, id } = ed, p = changes(); if (!p || !can()) return; const x = norm[c](id, merge(structuredClone(RAW()[c][id]), structuredClone(p)));
+    closeEd(1); if (Object.keys(p).length) patch(c, id, p); c === 'todos' ? doTodo(id, x) : didFun(id, x);
+  },
+  adddid: () => { const v = $('#e_did').value; if (isDay(v) && v <= today()) setSub('did', uid(), { d: v, by: me() }); else toast('Pick a day up to today.'); }, rm: b => { if (ed.step === b.dataset.i) ed.step = ''; setSub(b.dataset.k, b.dataset.i, null); }
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (b) { acts[b.dataset.act]?.(b); return; }
@@ -715,11 +745,15 @@ document.addEventListener('change', e => {
   if (t.dataset.mix) syncColours();
   else if (t.dataset.kid) { const name = t.value.trim(); if (name) setSub('kids', t.dataset.kid, { name, o: cur('kids').find(k => k[0] === t.dataset.kid)?.[1].o || 0 }); else subs(); }
   else if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
-  else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort[t.dataset.c] = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; F.pick = null; render(); }
+  else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort[t.dataset.c] = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; render(); }
 });
 document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.mix) mixing(e.target); if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
 document.addEventListener('toggle', e => { const k = e.target.dataset?.k; if (e.target.matches?.('details.tb')) e.target.open ? tbOpen.add(k) : tbOpen.delete(k); }, true);
+document.addEventListener('pointerdown', e => { const g = e.target.closest?.('.grip'); if (g && !e.button) dragStep(e, g); });
 document.addEventListener('keydown', e => {
+  const g = e.target.closest?.('.grip'), by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (g && by) { e.preventDefault(); const i = g.closest('.step').dataset.i, a = $$('#steps .step').map(x => x.dataset.i), n = a.indexOf(i), m = n + by; if (a[m]) { [a[n], a[m]] = [a[m], a[n]]; orderSteps(a); $('.grip', stepRow(i)).focus(); } return; }
+  if (e.target.id === 'e_text' && (e.key === 'Escape' || e.key === 'Enter') && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') e.target.value = ''; editStep(''); return; }
   if (e.key !== 'Enter' || e.isComposing) return; const id = e.target.id;
   if (id === 'e_note' || id === 'e_step' || id === 'e_kid') { e.preventDefault(); ({ e_note: addNote, e_step: addStep, e_kid: addKid })[id](); }
 });

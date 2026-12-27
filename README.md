@@ -1,6 +1,6 @@
 # Life Tickets
 
-A small service desk for a household. Tap New in any section: only the description is needed, and every other option is there if you want it. New items come first in every section unless you sort them another way.
+A small service desk for a household. Tap New in any section: only the description is needed, and every other option is there if you want it. Today is for a glance at what's due. To-dos and tickets can have steps, which you can reword and drag into order.
 
 It's a plain web page for phone, tablet and computer. Everything is kept in Cloud Firestore. Type the same passkey on each device and they all show the same list, with changes showing up live. It keeps working offline and catches up later.
 
