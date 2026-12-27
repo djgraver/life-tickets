@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v7';
+const VERSION = 'v8';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -63,10 +63,13 @@ const whoWord = (w, fun) => { const p = folk(w); return p.length > 2 && p.length
 const map = (o, f) => o && typeof o === 'object' ? Object.entries(o).filter(([, v]) => v && typeof v === 'object').map(([id, v]) => ({ id, ...f(v) })) : [];
 const T = s => typeof s === 'string' ? s : '', N = n => Number.isFinite(n) ? n : 0, W = s => typeof s === 'string' && /^(all|both|(a|b|k\w{1,40})(\+(a|b|k\w{1,40}))*)$/.test(s) ? s : '', DY = s => isDay(s) ? s : '';
 const stepsOf = o => map(o, v => ({ t: T(v.t), d: !!v.d, o: N(v.o) })).sort((a, b) => a.o - b.o);
+const logOf = o => map(o, v => ({ t: T(v.t), at: N(v.at), by: W(v.by) })).sort((a, b) => b.at - a.at), priOf = p => [0, 1, 2, 3].includes(p) ? p : 2;
+/* `ended` decides whether a to-do is finished, whatever its status says */
+const todoStatus = d => N(d.ended) ? (d.status === 'wont' ? 'wont' : 'done') : ['doing', 'waiting'].includes(d.status) ? d.status : 'open';
 const norm = {
-  tickets: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), status: ANY.some(s => s[0] === d.status) ? d.status : 'open', pri: [0, 1, 2, 3].includes(d.pri) ? d.pri : 2, area: T(d.area), who: W(d.who), due: DY(d.due), waiting: T(d.waiting), created: N(d.created), closed: SHUT.includes(d.status) ? N(d.closed) : 0,
-    steps: stepsOf(d.steps), log: map(d.log, v => ({ t: T(v.t), at: N(v.at), by: W(v.by) })).sort((a, b) => b.at - a.at) }),
-  todos: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), area: T(d.area), who: W(d.who), every: rep(d.every) ? d.every : '', from: d.from === 'due' ? 'due' : 'done', next: DY(d.next), created: N(d.created), ended: N(d.ended), steps: stepsOf(d.steps),
+  tickets: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), status: ANY.some(s => s[0] === d.status) ? d.status : 'open', pri: priOf(d.pri), area: T(d.area), who: W(d.who), due: DY(d.due), waiting: T(d.waiting), created: N(d.created), closed: SHUT.includes(d.status) ? N(d.closed) : 0,
+    steps: stepsOf(d.steps), log: logOf(d.log) }),
+  todos: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), status: todoStatus(d), pri: priOf(d.pri), waiting: T(d.waiting), area: T(d.area), who: W(d.who), every: rep(d.every) ? d.every : '', from: d.from === 'due' ? 'due' : 'done', next: DY(d.next), created: N(d.created), ended: N(d.ended), steps: stepsOf(d.steps), log: logOf(d.log),
     done: map(d.done, v => ({ d: DY(v.d), due: DY(v.due), by: W(v.by) })).filter(v => v.d).sort((a, b) => a.d < b.d ? 1 : -1) }),
   fun: (id, d) => ({ id, n: N(d.n), title: T(d.title) || 'Untitled', notes: T(d.notes), who: W(d.who) || 'both', goal: rep(d.goal) ? d.goal : '', created: N(d.created),
     did: map(d.did, v => ({ d: DY(v.d), by: W(v.by) })).filter(v => v.d).sort((a, b) => a.d < b.d ? 1 : -1) })
@@ -170,21 +173,25 @@ function convert(c, id, to, extra = {}, edits = {}) {
   const now = merge(structuredClone(was), edits);
   if (c === to) { patch(to, id, { ...edits, ...extra }); toast(`Now a ${KIND[to].toLowerCase()}.`, () => patch(to, id, { status: was.status, closed: was.closed ?? null })); return true; }
   const d = { ...blank[to](), ...now, ...extra };
-  if (to === 'tickets') { d.status = 'open'; d.closed = null; } else if (d.status === 'new') delete d.status;
-  if (to === 'todos' && !now.next) d.next = DY(now.due) || (now.next === undefined ? today() : '');
+  if (to === 'tickets') { d.status = ['doing', 'waiting'].includes(now.status) ? now.status : 'open'; d.closed = null; if (c === 'todos') d.due = DY(now.next); } else if (d.status === 'new') delete d.status;
+  if (to === 'todos') { d.ended = null; if (c === 'tickets' || !now.next) d.next = DY(now.due) || (now.next === undefined ? today() : ''); }
   move(c, id, to, d); toast(to === 'fun' ? 'Added to recreation.' : to === 'todos' ? (d.every ? `To-do, ${every(d.every)}.` : 'Now a to-do.') : 'Now a ticket.', () => move(to, id, c, was));
   return true;
 }
-function doTodo(id, t = find('todos', id)) {
-  if (!t || !can()) return;
-  if (t.ended) { patch('todos', id, { ended: null }); return; }
-  const k = uid(), now = today(), was = { next: t.next, ended: null };
-  let next = '';
-  if (t.every) { next = step(t.from === 'due' && t.next ? t.next : now, t.every); while (next <= now) next = step(next, t.every); }
-  /* one that comes round again starts with its steps unticked */
-  const ticked = t.every ? t.steps.filter(s => s.d) : [], tick = d => ticked.length ? { steps: Object.fromEntries(ticked.map(s => [s.id, { d }])) } : {};
-  patch('todos', id, { done: { [k]: { d: now, due: t.next, by: me() } }, next, ended: t.every ? null : Date.now(), ...tick(false) });
-  toast(t.every ? `Done. Next one ${fmt(next)}.` : 'Done.', () => patch('todos', id, { ...was, ...tick(true), done: { [k]: null } }));
+/* what finishing a to-do changes. One that comes round again moves on, open, with its steps unticked */
+function round(t) {
+  const now = today(), again = !!t.every; let next = '';
+  if (again) { next = step(t.from === 'due' && t.next ? t.next : now, t.every); while (next <= now) next = step(next, t.every); }
+  return { done: { [uid()]: { d: now, due: t.next, by: me() } }, next, status: again ? 'open' : 'done', ended: again ? null : Date.now(), ...(again && { waiting: '', steps: Object.fromEntries(t.steps.filter(s => s.d).map(s => [s.id, { d: false }])) }) };
+}
+function finish(id, t) {
+  const p = round(t), was = { next: t.next, status: t.status === 'done' ? 'open' : t.status, waiting: t.waiting, ended: null };
+  patch('todos', id, p);
+  toast(t.every ? `Done. Next one ${fmt(p.next)}.` : 'Done.', () => patch('todos', id, { ...was, steps: Object.fromEntries(Object.keys(p.steps || {}).map(k => [k, { d: true }])), done: { [Object.keys(p.done)[0]]: null } }));
+}
+function doTodo(id) {
+  const t = find('todos', id); if (!t || !can()) return;
+  if (t.ended) patch('todos', id, { ended: null, status: 'open' }); else finish(id, t);
 }
 function snooze(id, n) {
   const t = find('todos', id); if (!t || !can()) return;
@@ -199,7 +206,7 @@ function didFun(id, f = find('fun', id)) {
 const nextNo = () => Math.max(0, ...['tickets', 'todos', 'fun'].flatMap(c => D()[c].map(t => t.n))) + 1;
 const blank = {
   tickets: () => ({ n: nextNo(), title: '', notes: '', status: 'open', pri: 2, area: '', who: '', due: '', waiting: '', created: Date.now(), closed: null, steps: {}, log: {} }),
-  todos: () => ({ n: nextNo(), title: '', notes: '', area: '', who: '', every: '', from: 'done', next: today(), created: Date.now(), ended: null, steps: {}, done: {} }),
+  todos: () => ({ n: nextNo(), title: '', notes: '', status: 'open', pri: 2, area: '', who: '', every: '', from: 'done', next: today(), waiting: '', created: Date.now(), ended: null, steps: {}, log: {}, done: {} }),
   fun: () => ({ n: nextNo(), title: '', notes: '', who: 'both', goal: '', created: Date.now(), did: {} })
 };
 /* ---------- pieces ---------- */
@@ -225,6 +232,8 @@ const question = (id, back = 'Back') => { const [q, a] = ASK[F.ask.q](); return 
 
 /* on Today a card is only a line to read: no buttons, and tapping it opens the item */
 const glance = () => view === 'today';
+const prio = t => t.pri !== 2 ? `<span class="pri">${PRI[t.pri]}</span>` : '';
+const held = t => t.status === 'waiting' ? `<span>${t.waiting ? `Waiting on ${esc(t.waiting)}` : 'Waiting'}</span>` : t.status === 'doing' && 'next' in t ? '<span>In progress</span>' : '';
 const steps = t => t.steps.length ? `<span>${t.steps.filter(s => s.d).length} of ${plural(t.steps.length, 'step')}</span>` : '';
 const meta = s => s ? `<div class="meta">${s}</div>` : '';
 const card = {
@@ -232,16 +241,16 @@ const card = {
 ${asking(t.id) ? question(t.id) : `<p class="q">What is it?</p><div class="act sort">${btn('Ticket', 'sort', t.id, 'data-v="tickets"', 'k-tickets')}${btn('To-do', 'sort', t.id, 'data-v="todos"', 'k-todos')}${btn('Recreation', 'sort', t.id, 'data-v="fun"', 'k-fun')}${btn('Won’t do', 'sort', t.id, 'data-v="wont"')}</div>`}</div></article>`,
   tickets: t => {
     const age = t.created ? ago(at(t.created)) : 0, shut = SHUT.includes(t.status), go = (s, l, cls) => btn(l, 'status', t.id, `data-v="${s}"`, cls);
-    if (glance()) return `<article class="tk k-tickets${mark(t)}><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}${meta(tag(t) + (t.pri !== 2 ? `<span class="pri">${PRI[t.pri]}</span>` : '') + due(t.due) + (t.status === 'waiting' && t.waiting ? `<span>Waiting on ${esc(t.waiting)}</span>` : '') + who(t.who) + steps(t))}</div></article>`;
+    if (glance()) return `<article class="tk k-tickets${mark(t)}><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}${meta(tag(t) + prio(t) + due(t.due) + held(t) + who(t.who) + steps(t))}</div></article>`;
     return `<article class="tk k-tickets${shut ? ' on' : ''}${mark(t)}${drag ? ' draggable="true"' : ''}><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
-<div class="meta">${tag(t)}${shut ? `<span>${t.status === 'wont' ? 'Won’t do' : 'Done'}${t.closed ? ' ' + fmt(at(t.closed)) : ''}</span>` : `${t.pri !== 2 ? `<span class="pri">${PRI[t.pri]}</span>` : ''}${due(t.due)}${t.status === 'waiting' && t.waiting ? `<span>Waiting on ${esc(t.waiting)}</span>` : ''}`}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}${!shut && age ? `<span>${plural(age, 'day')} old</span>` : ''}</div>
+<div class="meta">${tag(t)}${shut ? `<span>${t.status === 'wont' ? 'Won’t do' : 'Done'}${t.closed ? ' ' + fmt(at(t.closed)) : ''}</span>` : `${prio(t)}${due(t.due)}${t.waiting ? held(t) : ''}`}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}${!shut && age ? `<span>${plural(age, 'day')} old</span>` : ''}</div>
 <div class="act">${shut ? go('open', 'Reopen') : go('done', 'Done', 'main') + (t.status === 'open' ? go('doing', 'Start') : t.status === 'doing' ? go('waiting', 'Waiting') : go('doing', 'Carry on'))}${editB('tickets', t)}</div></div></article>`;
   },
   todos: t => {
-    const n = t.next ? -ago(t.next) : null, stub = `<div class="stub days">${t.ended ? '<small>Done</small>' : n === null ? '<small>Any<br>time</small>' : n === 0 ? '<small>Due<br>today</small>' : `${Math.abs(n)}<small>${n < 0 ? (n === -1 ? 'day late' : 'days late') : n === 1 ? 'day' : 'days'}</small>`}</div>`;
-    if (glance()) return `<article class="tk k-todos${mark(t)}>${stub}<div class="bd">${title('todos', t)}${meta(tag(t) + who(t.who) + steps(t))}</div></article>`;
+    const n = t.next ? -ago(t.next) : null, stub = `<div class="stub days">${t.ended ? `<small>${t.status === 'wont' ? 'Won’t<br>do' : 'Done'}</small>` : n === null ? '<small>Any<br>time</small>' : n === 0 ? '<small>Due<br>today</small>' : `${Math.abs(n)}<small>${n < 0 ? (n === -1 ? 'day late' : 'days late') : n === 1 ? 'day' : 'days'}</small>`}</div>`;
+    if (glance()) return `<article class="tk k-todos${mark(t)}>${stub}<div class="bd">${title('todos', t)}${meta(tag(t) + prio(t) + held(t) + who(t.who) + steps(t))}</div></article>`;
     return `<article class="tk k-todos${t.ended ? ' on' : ''}${mark(t)}>${stub}<div class="bd">${title('todos', t)}
-<div class="meta">${tag(t)}${t.ended ? `<span>Done ${fmt(at(t.ended))}</span>` : due(t.next)}${t.every ? `<span>Repeats ${every(t.every)}</span>` : ''}${t.done[0] && !t.ended ? `<span>Last done ${fmt(t.done[0].d)}</span>` : ''}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}</div>
+<div class="meta">${tag(t)}${t.ended ? `<span>${t.status === 'wont' ? 'Won’t do' : 'Done'} ${fmt(at(t.ended))}</span>` : prio(t) + due(t.next) + held(t)}${t.every ? `<span>Repeats ${every(t.every)}</span>` : ''}${t.done[0] && !t.ended ? `<span>Last done ${fmt(t.done[0].d)}</span>` : ''}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}</div>
 ${asking(t.id) ? question(t.id) : `<div class="act">${t.ended ? btn('Reopen', 'todo', t.id) : btn('Done', 'todo', t.id, '', 'main') + btn('Later', 'later', t.id)}${editB('todos', t)}</div>`}</div></article>`;
   },
   fun: (f, max) => {
@@ -261,7 +270,7 @@ const newT = () => D().tickets.filter(t => t.status === 'new').sort((a, b) => b.
 const toSort = (a = newT()) => { return a.length ? sec('Still to sort', a.length, (glance() ? '' : `<p class="expl">A <b>ticket</b> is a job with an end. A <b>to-do</b> is small, or comes round again. <b>Recreation</b> is for fun.</p>`) + list(a, card.new, !glance())) : ''; };
 const liveTodo = () => D().todos.filter(t => !t.ended);
 const byDue = (a, b) => (a.next || a.due || '9999') < (b.next || b.due || '9999') ? -1 : 1;
-const byPri = (a, b) => (b.due && ago(b.due) > 0 ? 1 : 0) - (a.due && ago(a.due) > 0 ? 1 : 0) || a.pri - b.pri || (a.due || '9999').localeCompare(b.due || '9999') || a.created - b.created;
+const byPri = (a, b) => { const x = a.next || a.due, y = b.next || b.due; return (y && ago(y) > 0 ? 1 : 0) - (x && ago(x) > 0 ? 1 : 0) || a.pri - b.pri || (x || '9999').localeCompare(y || '9999') || a.created - b.created; };
 /* recreation with an aim is next due that long after the last time, or from the day it was added if it's never been done */
 const funNext = f => !f.goal ? '' : f.did[0] ? step(f.did[0].d, f.goal) : f.created ? at(f.created) : today();
 const funAge = f => f.did[0] ? ago(f.did[0].d) : Infinity;
@@ -280,7 +289,7 @@ const heads = {
 
 /* ---------- bodies ---------- */
 const filters = extra => `<div class="flt" id="flt"><input id="fq" type="search" placeholder="Search" aria-label="Search" value="${esc(F.q)}">${extra}</div>`;
-const SORTS = { tickets: [['new', 'Newest'], ['old', 'Oldest'], ['pri', 'Priority'], ['due', 'Due date']], todos: [['due', 'Due date'], ['new', 'Newest'], ['old', 'Oldest']], fun: [['next', 'Next due'], ['since', 'Longest since'], ['new', 'Newest'], ['old', 'Oldest']] };
+const SORTS = { tickets: [['new', 'Newest'], ['old', 'Oldest'], ['pri', 'Priority'], ['due', 'Due date']], todos: [['due', 'Due date'], ['pri', 'Priority'], ['new', 'Newest'], ['old', 'Oldest']], fun: [['next', 'Next due'], ['since', 'Longest since'], ['new', 'Newest'], ['old', 'Oldest']] };
 const sorts = { new: (a, b) => b.created - a.created || b.n - a.n, old: (a, b) => a.created - b.created || a.n - b.n, pri: byPri, due: byDue, since: (a, b) => funAge(b) - funAge(a), next: (a, b) => (funNext(a) || '9999').localeCompare(funNext(b) || '9999') || funAge(b) - funAge(a) || b.created - a.created };
 const hit = x => (!F.q || [x.title, x.notes, x.area, x.n && String(x.n), ...(x.log || []).map(l => l.t), ...(x.steps || []).map(s => s.t)].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || x.area === F.area);
 const forWho = f => !F.fun || (F.fun === 'many' ? folk(f.who).length > 1 : folk(f.who).includes(F.fun));
@@ -299,11 +308,11 @@ const ideas = (c, arr, have) => { const a = arr.filter(i => !have.some(h => h.ti
 const bodies = {
   today: () => {
     const wk = num(today()) + 7, inWk = s => s && num(s) <= wk, now = [], soon = [], used = new Set();
-    for (const t of openT()) if (inWk(t.due)) { (ago(t.due) >= 0 ? now : soon).push([t.due, card.tickets(t)]); used.add(t.id); } else if (t.pri === 0) { now.push([today(), card.tickets(t)]); used.add(t.id); }
-    for (const t of liveTodo()) if (inWk(t.next)) (ago(t.next) >= 0 ? now : soon).push([t.next, card.todos(t)]);
-    const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), left = openT().filter(t => !used.has(t.id)).sort(byPri), go = left.filter(t => t.status === 'doing'), rest = left.filter(t => t.status === 'open').slice(0, 4);
+    const jobs = [...openT(), ...liveTodo()], line = t => card['next' in t ? 'todos' : 'tickets'](t);
+    for (const t of jobs) { const d = t.next || t.due, wk = inWk(d); if (wk || t.pri === 0) { (!wk || ago(d) >= 0 ? now : soon).push([wk ? d : today(), line(t)]); used.add(t.id); } }
+    const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), left = jobs.filter(t => !used.has(t.id)).sort(byPri), go = left.filter(t => t.status === 'doing'), rest = left.filter(t => t.status === 'open' && !('next' in t)).slice(0, 4);
     const fun = [...D().fun].sort(sorts.next).slice(0, 4);
-    return `<div class="two"><div>${toSort()}${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${rest.length || go.length ? ' Pick something from below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${go.length ? sec('In progress', go.length, list(go, card.tickets)) : ''}${rest.length ? sec('Next up', 'no date set', list(rest, card.tickets) + `<p class="all"><a href="#tickets">See all ${plural(openT().length, 'open ticket')}</a></p>`) : ''}</div>
+    return `<div class="two"><div>${toSort()}${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${rest.length || go.length ? ' Pick something from below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${go.length ? sec('In progress', go.length, list(go, line)) : ''}${rest.length ? sec('Next up', 'no date set', list(rest, card.tickets) + `<p class="all"><a href="#tickets">See all ${plural(openT().length, 'open ticket')}</a></p>`) : ''}</div>
 <div class="side">${sec('Recreation', 'next due', fun.length ? list(fun, card.fun) : '<p class="empty">Add the things you enjoy under <a href="#recreation">Recreation</a> and the ones that are due show up here.</p>')}<div class="charts">${chart('ahead')}</div></div></div>`;
   },
   tickets: () => {
@@ -491,12 +500,16 @@ const kindRow = (c, t) => `<fieldset><legend>What is it?</legend><div class="opt
 const desc = t => field('e_title', 'Description', `<textarea id="e_title" name="e_title" class="ti" rows="2" maxlength="500">${esc(t.title)}</textarea>`);
 const more = (label, v) => field('e_notes', label, `<textarea id="e_notes" name="e_notes" maxlength="8000">${esc(v)}</textarea>`);
 const stepsIn = '<fieldset><legend>Steps</legend><div id="steps"></div><div class="row"><input type="text" id="e_step" maxlength="200" placeholder="Add a step" aria-label="Add a step"><button type="button" data-act="addstep">Add</button></div></fieldset>';
-const doneB = (t, label) => t.id ? `<button type="button" class="doit" data-act="edone">${label}</button>` : '';
+/* tickets and to-dos share one layout. A to-do adds how often it comes round, and when it was done */
+const job = (c, t) => desc(t) + kindRow(c, t) + pickOne('e_status', 'Where is it up to?', [...STATUS, ['wont', 'Won’t do']], t.status) + `<div id="waitBox"${t.status === 'waiting' ? '' : ' hidden'}>${field('e_waiting', 'Waiting on', inp('e_waiting', t.waiting, 'maxlength="120"'))}</div>`
+  + pickOne('e_pri', 'Priority', PRI.map((p, i) => [i, p]), t.pri) + whoIn('Whose job is it?', t.who) + `<div class="g2">${field('e_due', 'Due', inp('e_due', c === 'todos' ? t.next : t.due, 'type="date"'))}<div>${areaIn(t.area)}</div></div>`
+  + (c === 'todos' ? `<fieldset><legend>How often?</legend>${repIn(t.every, 'Just once')}</fieldset><div id="fromBox"${t.every ? '' : ' hidden'}>${pickOne('e_from', 'Count the next one from', [['done', 'The day it’s done'], ['due', 'The day it was due']], t.from)}</div>` : '')
+  + more('More detail', t.notes) + stepsIn + `<fieldset><legend>Work notes</legend><div class="row"><input type="text" id="e_note" maxlength="1000" placeholder="What happened?" aria-label="New work note"><button type="button" data-act="addnote">Add</button></div><div id="log"></div></fieldset>`
+  + (c === 'todos' && t.id ? '<fieldset><legend>Times it was done</legend><div id="hist"></div></fieldset>' : '');
 const forms = {
-  tickets: t => desc(t) + kindRow('tickets', t) + (t.status === 'new' ? more('More detail', t.notes) : pickOne('e_status', 'Where is it up to?', [...STATUS, ['wont', 'Won’t do']], t.status) + `<div id="waitBox"${t.status === 'waiting' ? '' : ' hidden'}>${field('e_waiting', 'Waiting on', inp('e_waiting', t.waiting, 'maxlength="120"'))}</div>` + pickOne('e_pri', 'Priority', PRI.map((p, i) => [i, p]), t.pri) + whoIn('Whose job is it?', t.who) + `<div class="g2">${field('e_due', 'Due', inp('e_due', t.due, 'type="date"'))}<div>${areaIn(t.area)}</div></div>` + more('More detail', t.notes)
-    + stepsIn + `<fieldset><legend>Work notes</legend><div class="row"><input type="text" id="e_note" maxlength="1000" placeholder="What happened?" aria-label="New work note"><button type="button" data-act="addnote">Add</button></div><div id="log"></div></fieldset>`),
-  todos: t => doneB(t, t.ended ? 'Reopen' : 'Done') + desc(t) + kindRow('todos', t) + stepsIn + `<fieldset><legend>How often?</legend>${repIn(t.every, 'Just once')}</fieldset><div class="g2">${field('e_next', t.id ? 'Next due' : 'First due', inp('e_next', t.next, 'type="date"'))}<div>${areaIn(t.area)}</div></div>` + whoIn('Whose job is it?', t.who) + pickOne('e_from', 'Count the next one from', [['done', 'The day it’s done'], ['due', 'The day it was due']], t.from) + more('More detail', t.notes) + (t.id ? '<fieldset><legend>Times it was done</legend><div id="hist"></div></fieldset>' : ''),
-  fun: f => doneB(f, 'Did it today') + desc(f) + kindRow('fun', f) + whoIn('Who is it for?', f.who, 1) + `<fieldset><legend>How often would you like to?</legend>${repIn(f.goal, 'No target')}</fieldset>` + more('Notes', f.notes)
+  tickets: t => t.status === 'new' ? desc(t) + kindRow('tickets', t) + more('More detail', t.notes) : job('tickets', t),
+  todos: t => job('todos', t),
+  fun: f => (f.id ? '<button type="button" class="doit" data-act="edid">Did it today</button>' : '') + desc(f) + kindRow('fun', f) + whoIn('Who is it for?', f.who, 1) + `<fieldset><legend>How often would you like to?</legend>${repIn(f.goal, 'No target')}</fieldset>` + more('Notes', f.notes)
     + `<fieldset><legend>Times you did it</legend><div class="row"><input type="date" id="e_did" max="${today()}" value="${today()}" aria-label="Date you did it"><button type="button" data-act="adddid">Add</button></div><div id="hist"></div></fieldset>`,
   cfg: c => `<div class="g2">${field('e_a', me() === 'b' ? 'Your partner' : 'Your name', inp('e_a', c.a || '', 'maxlength="24"'))}${field('e_b', me() === 'b' ? 'Your name' : 'Your partner', inp('e_b', c.b || '', 'maxlength="24"'))}</div>`
     + `<fieldset><legend>Children</legend><p>They don’t use the app themselves, but you can give them jobs and pick them for recreation.</p><div id="kids"></div><div class="row"><input type="text" id="e_kid" maxlength="24" autocomplete="off" placeholder="Child’s first name" aria-label="Child’s first name"><button type="button" data-act="addkid">Add</button></div></fieldset>`
@@ -513,7 +526,7 @@ function edit(c, id, kept) {
   ed = { c, id, x, sub: {} }; const d = $('#ed'), isNew = !id && c !== 'cfg', name = KIND[c]?.toLowerCase(); d.className = x.status === 'new' ? 'k-new' : 'k-' + c;
   d.innerHTML = `<form novalidate><div class="dh"><h2 id="edT">${esc(isNew ? `New ${name}` : TITLES[c](x))}</h2></div><div class="db">${forms[c](x)}</div><div class="df"></div></form>`; foot();
   if (c === 'cfg') { ed.look = lookOf(me()); colourTitle(); showColours(); }
-  ed.was = vals(); if (kept) { for (const k in kept.v) setField(k, kept.v[k]); ed.sub = kept.sub || {}; ed.keep = kept.keep; toggleWait(); }
+  ed.was = vals(); if (kept) { for (const k in kept.v) setField(k, kept.v[k]); ed.sub = kept.sub || {}; ed.keep = kept.keep; reveal(); }
   subs(); showWho(); if (!d.open) d.showModal(); if (isNew) $('#e_title').focus(); else { $('#edT').tabIndex = -1; $('#edT').focus(); }
 }
 /* the buttons at the bottom. Leaving with unsaved changes swaps them all for one question */
@@ -526,11 +539,11 @@ function foot(leaving = false) {
 const colourTitle = () => { $('#colT').textContent = `Colours for ${nameOf($('#e_me').value || 'a')}`; };
 const setField = (id, v) => {
   const e = $('#' + id); if (!e) return; e.value = v; $$(`#ed [data-for="${id}"]`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(v)));
-  if (id === 'e_status') toggleWait(); if (id === 'e_who') showWho();
+  if (id === 'e_status') reveal(); if (id === 'e_who') showWho();
   if (id === 'e_me' && ed?.look) { ed.look = lookOf(v); ed.painted = false; colourTitle(); showColours(); }
 };
 const vals = () => Object.fromEntries($$('#ed [name]').map(e => [e.name, e.value]));
-const toggleWait = () => { const w = $('#waitBox'); if (w) w.hidden = $('#e_status').value !== 'waiting'; };
+const reveal = () => { const w = $('#waitBox'), f = $('#fromBox'); if (w) w.hidden = $('#e_status').value !== 'waiting'; if (f) f.hidden = !$('#e_ru').value; };
 const cur = k => { const m = Object.fromEntries((ed.x[k] || []).map(({ id, ...v }) => [id, v])); for (const i in ed.sub[k] || {}) { if (ed.sub[k][i] === null) delete m[i]; else m[i] = { ...m[i], ...ed.sub[k][i] }; } return Object.entries(m); };
 const setSub = (k, i, v) => { (ed.sub[k] ||= {})[i] = v && ed.sub[k][i] ? { ...ed.sub[k][i], ...v } : v; subs(); };
 function subs() {
@@ -555,12 +568,15 @@ function changes() {
   keepStep(); addNote(); addStep();
   const gap = () => { const n = parseInt(v.e_rn), u = v.e_ru; return u ? (n > 0 ? n : 1) + u : ''; }, w = { title: v.e_title.trim(), notes: v.e_notes };
   if (v.e_who !== undefined) w.who = v.e_who;
-  if (c === 'tickets' && v.e_status) Object.assign(w, { status: v.e_status, pri: +v.e_pri, due: DY(v.e_due), area: v.e_area.trim(), waiting: v.e_waiting.trim() });
-  if (c === 'todos') Object.assign(w, { every: gap(), next: DY(v.e_next), from: v.e_from, area: v.e_area.trim() });
+  if (v.e_status) Object.assign(w, { status: v.e_status, pri: +v.e_pri, area: v.e_area.trim(), waiting: v.e_waiting.trim(), [c === 'todos' ? 'next' : 'due']: DY(v.e_due) });
+  if (c === 'todos') Object.assign(w, { every: gap(), from: v.e_from });
   if (c === 'fun') w.goal = gap();
   const p = {}; for (const k in w) if (w[k] !== x[k]) p[k] = w[k];
-  if (p.status) p.closed = SHUT.includes(p.status) ? Date.now() : null;
-  if (c === 'todos' && (p.next || p.every)) p.ended = null;
+  if (c === 'todos') {
+    /* giving a finished one a new date or repeat brings it back. Done itself is left to save, which works out the next round */
+    if (x.ended && !p.status && (p.next || p.every)) p.status = 'open';
+    if (p.status && p.status !== 'done') p.ended = p.status === 'wont' ? Date.now() : null;
+  } else if (p.status) p.closed = SHUT.includes(p.status) ? Date.now() : null;
   return Object.assign(p, ed.sub);
 }
 function save() {
@@ -576,15 +592,20 @@ function save() {
   }
   const p = changes(); if (!p) return;
   if (!id) { addNew(c, p); return; }
+  const y = edited(c, id, p), done = c === 'todos' && p.status === 'done'; if (done) delete p.status;
   closeEd(1);
   if (Object.keys(p).length) { patch(c, id, p); toast('Saved.'); }
+  if (done) finish(id, { ...y, status: x.status });
 }
+/* the entry as it will be once these changes are in */
+const edited = (c, id, p) => norm[c](id, merge(structuredClone(RAW()[c][id]), structuredClone(p)));
 const saveCfg = n => queue('config/home', () => S.db.doc('config/home').set(n));
 const saveKids = list => queue('config/kids', () => S.db.doc('config/kids').set(Object.fromEntries(list.map(({ id, name, o }) => [id, { name, o }]))));
 const saveLook = (p, look) => queue(`config/look-${p}`, () => S.db.doc(`config/look-${p}`).set(look));
 function addNew(c, p) {
   const d = blank[c](), id = uid(); for (const k in p) d[k] = p[k];
   for (const k of ['steps', 'log', 'done', 'did']) if (d[k]) { if (!(k in blank[c]())) delete d[k]; else for (const i in d[k]) if (d[k][i] === null) delete d[k][i]; }
+  if (c === 'todos' && d.status === 'done') merge(d, round(norm[c](id, d)));
   closeEd(1); F.ask = null; F.q = F.who = F.area = F.fun = ''; F.hot = id; create(c, d, id);
   if (S.live[c] && !S.demo && !find(c, id)) { raw[c][id] = d; S.live[c] = [...S.live[c], norm[c](id, d)]; }
   head(); render();
@@ -601,7 +622,6 @@ function showHot() {
 /* changing what a new one is keeps whatever has been filled in, even if you change it back */
 function switchNew(to) {
   const v = vals(), keep = { ...ed.keep }, sub = ed.sub; for (const k in v) if (v[k] !== ed.was[k] || k in keep) keep[k] = v[k];
-  if (keep.e_due && to === 'todos') keep.e_next = keep.e_due; if (keep.e_next && to === 'tickets') keep.e_due = keep.e_next;
   if (to === 'fun' && !keep.e_who) delete keep.e_who;
   edit(to, null, { v: keep, sub, keep }); $('#e_title').blur(); $(`.kinds [data-v=${to}]`).focus();
 }
@@ -725,9 +745,9 @@ const acts = {
   demo, undemo: () => { S.demo = null; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
   noidea: b => restIdea(b.dataset.c, b.dataset.t), idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
   close: () => closeEd(), discard: () => closeEd(1), stay: () => foot(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep, stepedit: b => editStep(b.closest('.step').dataset.i), stepok: () => editStep(''),
-  edone: () => {
-    const { c, id } = ed, p = changes(); if (!p || !can()) return; const x = norm[c](id, merge(structuredClone(RAW()[c][id]), structuredClone(p)));
-    closeEd(1); if (Object.keys(p).length) patch(c, id, p); c === 'todos' ? doTodo(id, x) : didFun(id, x);
+  edid: () => {
+    const { c, id } = ed, p = changes(); if (!p || !can()) return; const x = edited(c, id, p);
+    closeEd(1); if (Object.keys(p).length) patch(c, id, p); didFun(id, x);
   },
   adddid: () => { const v = $('#e_did').value; if (isDay(v) && v <= today()) setSub('did', uid(), { d: v, by: me() }); else toast('Pick a day up to today.'); }, rm: b => { if (ed.step === b.dataset.i) ed.step = ''; setSub(b.dataset.k, b.dataset.i, null); }
 };
@@ -743,6 +763,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.mix) syncColours();
+  else if (t.id === 'e_ru') reveal();
   else if (t.dataset.kid) { const name = t.value.trim(); if (name) setSub('kids', t.dataset.kid, { name, o: cur('kids').find(k => k[0] === t.dataset.kid)?.[1].o || 0 }); else subs(); }
   else if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
   else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort[t.dataset.c] = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; render(); }
