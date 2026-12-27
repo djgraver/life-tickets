@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v12';
+const VERSION = 'v13';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -216,7 +216,7 @@ const due = s => s ? `<span class="${ago(s) > 0 ? 'late' : 'due'}">${dueWord(s)}
 const opts = (list, v) => list.map(([k, l]) => `<option value="${esc(k)}"${String(k) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('');
 const drag = matchMedia('(hover:hover) and (pointer:fine)').matches;
 const btn = (label, act, id, x = '', cls = '') => `<button type="button" class="${cls}" data-act="${act}" data-id="${esc(id)}" ${x}>${esc(label)}</button>`;
-const title = (c, t) => `<button class="ttl" type="button" data-act="open" data-c="${c}" data-id="${esc(t.id)}">${esc(t.title)}</button>`;
+const title = (c, t, after = '') => `<button class="ttl" type="button" data-act="open" data-c="${c}" data-id="${esc(t.id)}">${esc(t.title)}${after}</button>`;
 const editB = (c, t) => btn('Edit', 'open', t.id, `data-c="${c}" aria-label="Edit ${esc(t.title)}"`);
 /* a question asked on the card itself, one tap to answer */
 const ASK = {
@@ -231,8 +231,8 @@ const question = (id, back = 'Back') => { const [q, a] = ASK[F.ask.q](); return 
 const glance = () => view === 'today';
 const prio = t => t.pri !== 2 ? `<span class="pri">${PRI[t.pri]}</span>` : '';
 const held = t => t.status === 'waiting' && t.waiting ? `<span>Waiting on ${esc(t.waiting)}</span>` : '';
-const steps = t => t.steps.length ? `<span>${t.steps.filter(s => s.d).length} of ${plural(t.steps.length, 'step')}</span>` : '';
-const meta = s => s ? `<div class="meta">${s}</div>` : '';
+const steps = t => t.steps.length ? `<span class="st">${t.steps.filter(s => s.d).length} of ${plural(t.steps.length, 'step')}</span>` : '';
+const meta = (s, cls = '') => s ? `<div class="meta${cls}">${s}</div>` : '';
 const card = {
   new: t => glance() ? `<article class="tk k-new" data-id="${esc(t.id)}"><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}${meta('<span>Is it a ticket, a to-do or recreation?</span>')}</div></article>` : `<article class="tk k-new" data-id="${esc(t.id)}"><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
 ${asking(t.id) ? question(t.id) : `<p class="q">What is it?</p><div class="act sort">${btn('Ticket', 'sort', t.id, 'data-v="tickets"', 'k-tickets')}${btn('To-do', 'sort', t.id, 'data-v="todos"', 'k-todos')}${btn('Recreation', 'sort', t.id, 'data-v="fun"', 'k-fun')}${btn('Won’t do', 'sort', t.id, 'data-v="wont"')}</div>`}</div></article>`,
@@ -246,8 +246,7 @@ ${asking(t.id) ? question(t.id) : `<p class="q">What is it?</p><div class="act s
   todos: t => {
     const n = t.next ? -ago(t.next) : null, stub = `<div class="stub days">${t.ended ? '<small>Done</small>' : n === null ? '<small>Any<br>time</small>' : n === 0 ? '<small>Due<br>today</small>' : `${Math.abs(n)}<small>${n < 0 ? (n === -1 ? 'day late' : 'days late') : n === 1 ? 'day' : 'days'}</small>`}</div>`;
     if (glance()) return `<article class="tk k-todos${mark(t)}>${stub}<div class="bd">${title('todos', t)}${meta(tag(t) + who(t.who) + steps(t))}</div></article>`;
-    return `<article class="tk k-todos${t.ended ? ' on' : ''}${mark(t)}>${stub}<div class="bd">${title('todos', t)}
-<div class="meta">${tag(t)}${t.ended ? `<span>Done ${fmt(at(t.ended))}</span>` : due(t.next)}${t.every ? `<span>Repeats ${every(t.every)}</span>` : ''}${t.done[0] && !t.ended ? `<span>Last done ${fmt(t.done[0].d)}</span>` : ''}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}</div>
+    return `<article class="tk k-todos${t.ended ? ' on' : ''}${mark(t)}>${stub}<div class="bd">${title('todos', t, tag(t))}${meta(who(t.who) + (t.area ? `<span>${esc(t.area)}</span>` : '') + steps(t), ' one')}
 ${asking(t.id) ? question(t.id) : `<div class="act">${t.ended ? btn('Reopen', 'todo', t.id) : btn('Done', 'todo', t.id, '', 'main') + btn('Later', 'later', t.id)}${editB('todos', t)}</div>`}</div></article>`;
   },
   fun: (f, max) => {
@@ -502,6 +501,7 @@ const areaOf = v => { const s = v.trim(); return areas().find(a => a.toLowerCase
 const kindRow = (c, t) => `<fieldset><legend>What is it?</legend><div class="opt kinds">${Object.entries(KIND).map(([k, l]) => `<button type="button" class="k-${k}" data-act="kind" data-v="${k}" aria-pressed="${k === c && t.status !== 'new'}">${l}</button>`).join('')}${t.status === 'new' ? '<button type="button" data-act="kind" data-v="wont" aria-pressed="false">Won’t do</button>' : ''}</div></fieldset>`;
 const desc = t => field('e_title', 'Description', `<textarea id="e_title" name="e_title" class="ti" rows="2" maxlength="500">${esc(t.title)}</textarea>`);
 const more = (label, v) => field('e_notes', label, `<textarea id="e_notes" name="e_notes" maxlength="8000">${esc(v)}</textarea>`);
+const timesIn = (label, ask) => `<fieldset><legend>${label}</legend><div class="row"><input type="date" id="e_did" max="${today()}" value="${today()}" aria-label="${ask}"><button type="button" data-act="addtime">Add</button></div><div id="hist"></div></fieldset>`;
 const stepsIn = '<fieldset><legend>Steps</legend><div id="steps"></div><div class="row"><input type="text" id="e_step" maxlength="200" placeholder="Add a step" aria-label="Add a step"><button type="button" data-act="addstep">Add</button></div></fieldset>';
 /* one tap to finish what's open, since the lines on Today have no buttons */
 const doneB = (t, label) => t.id ? `<button type="button" class="doit" data-act="edone">${label}</button>` : '';
@@ -510,12 +510,12 @@ const job = (c, t) => desc(t) + kindRow(c, t) + (c === 'todos' ? '' : pickOne('e
   + pickOne('e_pri', 'Priority', PRI.map((p, i) => [i, p]), t.pri)) + whoIn('Whose job is it?', t.who) + `<div class="g2">${field('e_due', 'Due', inp('e_due', c === 'todos' ? t.next : t.due, 'type="date"'))}${areaIn(t.area)}</div>`
   + (c === 'todos' ? `<fieldset><legend>How often?</legend>${repIn(t.every, 'Just once')}</fieldset><div id="fromBox"${t.every ? '' : ' hidden'}>${pickOne('e_from', 'Count the next one from', [['done', 'The day it’s done'], ['due', 'The day it was due']], t.from)}</div>` : '')
   + more('More detail', t.notes) + stepsIn + `<fieldset><legend>Work notes</legend><div class="row"><input type="text" id="e_note" maxlength="1000" placeholder="What happened?" aria-label="New work note"><button type="button" data-act="addnote">Add</button></div><div id="log"></div></fieldset>`
-  + (c === 'todos' && t.id ? '<fieldset><legend>Times it was done</legend><div id="hist"></div></fieldset>' : '');
+  + (c === 'todos' ? timesIn('Times it was done', 'Date it was done') : '');
 const forms = {
   tickets: t => t.status === 'new' ? desc(t) + kindRow('tickets', t) + more('More detail', t.notes) : job('tickets', t),
   todos: t => doneB(t, t.ended ? 'Reopen' : 'Done') + job('todos', t),
   fun: f => doneB(f, 'Did it today') + desc(f) + kindRow('fun', f) + whoIn('Who is it for?', f.who, 1) + `<fieldset><legend>How often would you like to?</legend>${repIn(f.goal, 'No target')}</fieldset>` + more('Notes', f.notes)
-    + `<fieldset><legend>Times you did it</legend><div class="row"><input type="date" id="e_did" max="${today()}" value="${today()}" aria-label="Date you did it"><button type="button" data-act="adddid">Add</button></div><div id="hist"></div></fieldset>`,
+    + timesIn('Times you did it', 'Date you did it'),
   cfg: c => `<div class="g2">${field('e_a', me() === 'b' ? 'Your partner' : 'Your name', inp('e_a', c.a || '', 'maxlength="24"'))}${field('e_b', me() === 'b' ? 'Your name' : 'Your partner', inp('e_b', c.b || '', 'maxlength="24"'))}</div>`
     + `<fieldset><legend>Children</legend><p>They don’t use the app themselves, but you can give them jobs and pick them for recreation.</p><div id="kids"></div><div class="row"><input type="text" id="e_kid" maxlength="24" autocomplete="off" placeholder="Child’s first name" aria-label="Child’s first name"><button type="button" data-act="addkid">Add</button></div></fieldset>`
     + pickOne('e_me', 'Who uses this device?', [['a', nameOf('a')], ['b', nameOf('b')]], me())
@@ -566,19 +566,22 @@ function closeEd(force) {
   if (!force && dirty()) { foot(true); $('#ed .go').focus(); return; }
   document.body.append($('#toast')); ed = null; $('#ed').close(); $('#ed').innerHTML = ''; paint();
 }
+const gap = v => { const n = parseInt(v.e_rn), u = v.e_ru; return u ? (n > 0 ? n : 1) + u : ''; };
 /* what the form changed, or null if it can't be saved yet */
 function changes() {
   const v = vals(), { c, x } = ed; if (!v.e_title.trim()) { $('#e_title').focus(); toast('Add a description first.'); return null; }
   if (c === 'fun' && !v.e_who) { $('#whos button').focus(); toast('Pick who it’s for first.'); return null; }
   keepStep(); addNote(); addStep();
-  const gap = () => { const n = parseInt(v.e_rn), u = v.e_ru; return u ? (n > 0 ? n : 1) + u : ''; }, w = { title: v.e_title.trim(), notes: v.e_notes };
+  const w = { title: v.e_title.trim(), notes: v.e_notes };
   if (v.e_who !== undefined) w.who = v.e_who;
   if (c === 'tickets' && v.e_status) Object.assign(w, { status: v.e_status, pri: +v.e_pri, due: DY(v.e_due), area: areaOf(v.e_area), waiting: v.e_waiting.trim() });
-  if (c === 'todos') Object.assign(w, { every: gap(), next: DY(v.e_due), from: v.e_from, area: areaOf(v.e_area) });
-  if (c === 'fun') w.goal = gap();
+  if (c === 'todos') Object.assign(w, { every: gap(v), next: DY(v.e_due), from: v.e_from, area: areaOf(v.e_area) });
+  if (c === 'fun') w.goal = gap(v);
   const p = {}; for (const k in w) if (w[k] !== x[k]) p[k] = w[k];
   if (p.status) p.closed = SHUT.includes(p.status) ? Date.now() : null;
   if (x.ended && (p.next || p.every)) p.ended = null;
+  /* a one-off that has been done is finished, as of that day */
+  const did = c === 'todos' && !w.every && !x.ended && Object.values(ed.sub.done || {}).filter(Boolean).map(h => h.d).sort().pop(); if (did) Object.assign(p, { next: '', ended: +local(did) });
   return Object.assign(p, ed.sub);
 }
 function save() {
@@ -638,6 +641,27 @@ function tickStep(i, d) {
   const now = $('#e_status').value, ticked = cur('steps').some(([k, s]) => s.d && !ed.x.steps.find(x => x.id === k)?.d);
   if (d && now === 'open') { setField('e_status', 'doing'); ed.moved = true; toast('This ticket is now in progress.'); }
   else if (ed.moved && !ticked) { setField('e_status', 'open'); ed.moved = false; toast('This ticket is open again.'); }
+}
+/* log a time it was done, today or in the past. For a to-do that comes round again, that can move when it's next due */
+function addTime() {
+  const d = $('#e_did').value, i = uid(); if (!isDay(d) || d > today()) { toast('Pick a day up to today.'); return; }
+  if (ed.c === 'fun') { setSub('did', i, { d, by: me() }); return; }
+  const due = DY($('#e_due').value), every = gap(vals()), to = every && !ed.x.ended && cur('done').every(([, h]) => h.d <= d) ? dueAfter(d, due, every, $('#e_from').value) : '', now = to || !every;
+  setSub('done', i, { d, due: now ? due : '', by: me() });
+  if (to) {
+    const ticked = cur('steps').filter(([, s]) => s.d).map(([k]) => k); ed.rolled = { i, due, to, ticked };
+    setField('e_due', to); ticked.forEach(k => setSub('steps', k, { d: false })); toast(`Next due ${fmt(to)}.`);
+  } else if (!every && !ed.x.ended) toast('This will be finished when you save.');
+}
+/* the due date that follows from it being done on a day, or '' if that was too long ago to change anything */
+function dueAfter(d, due, every, from) {
+  if (from === 'due' && due && num(d) <= num(due) - repDays(every)) return '';
+  let n = step(from === 'due' && due ? due : d, every); while (n <= d) n = step(n, every);
+  return n > due ? n : '';
+}
+function rollBack() {
+  const { due, to, ticked } = ed.rolled; ed.rolled = null; if ($('#e_due').value === to) setField('e_due', due);
+  const left = cur('steps').map(([k]) => k); ticked.filter(k => left.includes(k)).forEach(k => setSub('steps', k, { d: true }));
 }
 /* a step being reworded: hold on to what's typed, even if something else redraws the list */
 const keepStep = () => { const e = $('#e_text'), i = e?.closest('.step').dataset.i, t = e?.value.trim(), x = t && cur('steps').find(s => s[0] === i); if (x && t !== x[1].t) (ed.sub.steps ||= {})[i] = { ...ed.sub.steps[i], t }; };
@@ -750,11 +774,11 @@ const acts = {
   noidea: b => restIdea(b.dataset.c, b.dataset.t), idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
   close: () => closeEd(), discard: () => closeEd(1), stay: () => foot(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep, stepedit: b => editStep(b.closest('.step').dataset.i), stepok: () => editStep(''),
   edone: () => {
-    const { c, id, x } = ed, p = changes(); if (!p || !can()) return; if (x.ended) p.ended = null;
+    const { c, id, x, rolled } = ed, p = changes(); if (!p || !can()) return; if (x.ended) p.ended = null;
     const y = norm[c](id, merge(structuredClone(RAW()[c][id]), structuredClone(p))); closeEd(1); if (Object.keys(p).length) patch(c, id, p);
-    if (!x.ended) (c === 'todos' ? doTodo : didFun)(id, y);
+    if (!x.ended && !y.ended && !rolled) (c === 'todos' ? doTodo : didFun)(id, y);
   },
-  adddid: () => { const v = $('#e_did').value; if (isDay(v) && v <= today()) setSub('did', uid(), { d: v, by: me() }); else toast('Pick a day up to today.'); }, rm: b => { if (ed.step === b.dataset.i) ed.step = ''; setSub(b.dataset.k, b.dataset.i, null); }
+  addtime: addTime, rm: b => { const { k, i } = b.dataset; if (ed.step === i) ed.step = ''; if (ed.rolled?.i === i) rollBack(); setSub(k, i, null); }
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (b) { acts[b.dataset.act]?.(b); return; }
