@@ -18,7 +18,10 @@ body{margin:0;min-height:100vh;min-height:100dvh;background:var(--ground);color:
 h1,h2,h3,p{margin:0}
 h1{font-size:clamp(27px,4vw,38px);line-height:1.02;font-weight:850;font-stretch:78%;letter-spacing:-.01em}
 h2{font-size:21px;line-height:1.2;font-weight:800;font-stretch:84%}
-button,input,select,textarea{font:inherit;color:inherit}
+button,input,select,textarea{margin:0;font:inherit;color:inherit}
+/* iPhones ignore min-height on their own drop-downs and size their own date fields, so neither keeps its built-in look, and one-line fields get a set height */
+select,input[type=date]{-webkit-appearance:none;appearance:none}
+select{background:linear-gradient(45deg,#0000 50%,var(--mute) 50%) calc(100% - 13px) 50%/5.5px 5.5px no-repeat,linear-gradient(135deg,var(--mute) 50%,#0000 50%) calc(100% - 8px) 50%/5.5px 5.5px no-repeat;text-overflow:ellipsis}
 button,select{cursor:pointer}
 :focus-visible{outline:3px solid light-dark(#1d1a26,#fff);outline-offset:2px}
 .band :focus-visible{outline-color:var(--on)}
@@ -57,8 +60,8 @@ button,select{cursor:pointer}
 main{padding:16px var(--gr) 64px var(--gl);max-width:1400px}
 .empty{color:var(--mute);max-width:56ch;padding:6px 0 12px}
 .flt{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
-.flt input,.flt select{height:38px;border:1px solid var(--line);border-radius:7px;background:var(--paper);padding:0 9px;font-size:16px}
-.flt input{flex:1 1 180px;max-width:320px}.flt select{flex:0 1 auto;max-width:190px}
+.flt input,.flt select{height:38px;border:1px solid var(--line);border-radius:7px;background-color:var(--paper);padding:0 9px;font-size:16px}
+.flt input{flex:1 1 180px;max-width:320px}.flt select{flex:0 1 auto;max-width:190px;padding-right:22px}
 .two{display:grid;gap:30px 28px;grid-template-columns:minmax(0,1fr)}
 .sec{margin-bottom:26px}.sec>h2,.col>h2{display:flex;gap:8px;align-items:baseline;margin-bottom:10px}
 h2 small{font-size:15px;font-weight:500;color:var(--mute);font-stretch:100%}
@@ -134,14 +137,14 @@ dialog form{display:flex;flex-direction:column;height:100%}
 .df .no{background:none;border:1.5px solid var(--line);border-radius:8px;min-height:48px;padding:0 18px;font-weight:650}
 .df .del{margin-left:auto;color:var(--late)}
 .f{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-content:start;font-weight:650;font-size:15px}.f>[hidden]{display:none}
-.f input,.f select,.f textarea,.row input[type=text],.row input[type=date]{width:100%;min-height:46px;border:1.5px solid var(--line);border-radius:8px;background:transparent;padding:8px 12px;font-size:16px;font-weight:400}
+.f input,.f select,.f textarea,.row input[type=text],.row input[type=date]{width:100%;height:46px;border:1.5px solid var(--line);border-radius:8px;background-color:transparent;padding:8px 12px;font-size:16px;font-weight:400}
 .f textarea.ti{min-height:62px!important;font-size:18px;font-weight:600}.f textarea,.box{field-sizing:content;max-height:40vh}
 .box{width:100%;min-height:92px;border:1.5px solid var(--line);border-radius:8px;background:transparent;padding:10px 12px;font-size:16px;margin-bottom:8px}
 /* left to itself, an iPhone draws a date field wider than its box and over whatever is beside it (WebKit bug 301648) */
-input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;align-items:center;text-align:left}::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
-.row select{min-height:46px;border:1.5px solid var(--line);border-radius:8px;background:transparent;padding:0 12px;flex:1}.row input.short{width:76px;flex:none}.wrap{flex-wrap:wrap}
+input[type=date]{min-width:0;max-width:100%;align-items:center;text-align:left}::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
+.row select{height:46px;border:1.5px solid var(--line);border-radius:8px;background-color:transparent;padding:0 12px;flex:1}.f select,.row select{padding-right:24px}.row input.short{width:76px;flex:none}.wrap{flex-wrap:wrap}
 .opt{display:flex;flex-wrap:wrap;gap:8px}.opt button{min-height:46px;border:1.5px solid var(--line);border-radius:8px;background:none;padding:0 15px;font-weight:650}.opt button:hover{border-color:var(--ink)}.opt button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}.kinds button[class^=k-][aria-pressed=true],.k-new .kinds button[class^=k-]{background:var(--c);border-color:var(--c);color:var(--on)}
-.f textarea{min-height:92px;resize:vertical;line-height:1.45}
+.f textarea{height:auto;min-height:92px;resize:vertical;line-height:1.45}
 .f em{font-style:normal;font-weight:400;color:var(--mute);font-size:14.5px}
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .g2>[hidden],.db>[hidden]{display:none}
@@ -193,7 +196,7 @@ legend{font-weight:650;font-size:15px;padding:0 0 6px}
  #nav a{text-align:center;padding:15px 0;font-size:14.5px;font-stretch:84%;border-radius:8px}
  #nav a[aria-current]{background:var(--c);color:var(--on)}
  [data-view=today] #nav a[aria-current],[data-view=graphs] #nav a[aria-current]{background:var(--ink);color:var(--paper)}
- .flt select{padding:0 5px}#badge:not(:empty){min-width:19px;padding:0 4px;margin-left:3px;line-height:19px;font-size:13px}.act button{padding:0 14px}
+ .flt select{padding:0 18px 0 6px}#badge:not(:empty){min-width:19px;padding:0 4px;margin-left:3px;line-height:19px;font-size:13px}.act button{padding:0 14px}
  .hrow .sub:not(#date){display:none}
  #toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
  .flt input{flex-basis:100%;max-width:none}.flt select{flex:1 1 auto}
