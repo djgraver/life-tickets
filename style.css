@@ -90,8 +90,10 @@ h2 small{font-size:15px;font-weight:500;color:var(--mute);font-stretch:100%}
 .act button:hover{border-color:var(--ink)}
 option{background:var(--paper);color:var(--ink);font-weight:400}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chip{display:inline-flex;min-height:42px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);font-size:15px;font-weight:600}.chip button{border:0;background:none;padding:0 4px 0 13px}.chip .x{padding:0 13px 0 8px;min-width:38px;font-size:21px;line-height:1;color:var(--mute)}.chip button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}button.chip{align-items:center;padding:0 14px}.chip small{color:var(--mute);font-size:14px;font-weight:500}
-.board{display:grid;gap:26px;grid-template-columns:minmax(0,1fr)}
-.col{border-radius:12px}.col.over{outline:3px dashed var(--c);outline-offset:6px}
+.board{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.fold{flex:1;display:flex;gap:8px;align-items:baseline;min-height:44px;padding:9px 0;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.fold::after{content:"";align-self:center;margin:0 6px 0 auto;width:9px;height:9px;border:solid var(--mute);border-width:0 2.5px 2.5px 0;transform:translateY(2px) rotate(-135deg);transition:transform .15s}.fold[aria-expanded=false]::after{transform:translateY(-2px) rotate(45deg)}
+.col{border-radius:12px}.col>.list{margin-bottom:12px}.col>h2:last-child{margin-bottom:0}.col.over{outline:3px dashed var(--c);outline-offset:6px}
 .tk[draggable=true]{cursor:grab}
 .nil{color:var(--mute);font-size:15px;padding:4px 0}
 .since{position:relative;height:7px;border-radius:0 4px 4px 0;background:color-mix(in srgb,var(--fun-line) 20%,transparent);margin:4px 0 2px}

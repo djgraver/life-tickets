@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v9';
+const VERSION = 'v10';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -44,9 +44,10 @@ const KIND = { tickets: 'Ticket', todos: 'To-do', fun: 'Recreation' };
 
 /* ---------- state ---------- */
 const S = { live: { tickets: [], todos: [], fun: [], cfg: {} }, demo: null, ready: false, db: null, mode: '', owner: false, gate: '', msg: '' };
-const F = { q: '', who: '', area: '', sort: { tickets: 'new', todos: 'due', fun: 'next' }, fun: '', range: '12w', allDone: false, ask: null, hot: null };
+const F = { q: '', who: '', area: '', sort: { tickets: 'new', todos: 'due', fun: 'next' }, fun: '', range: '12w', allDone: false, ask: null, hot: null, fold: {} };
 let view = 'today', ed = null, lastDay = today();
 const D = () => S.demo || S.live;
+/* F.fold: which status groups are folded away on Tickets. Each device remembers its own */
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
 /* nobody signs in, so each device remembers who uses it */
 const me = () => { const v = store.get('lt-me'); return v === 'a' || v === 'b' ? v : S.mode === 'fb' ? (S.demo ? 'a' : '') : S.owner ? 'a' : 'b'; };
@@ -148,6 +149,8 @@ const can = () => { if (S.demo || (S.ready && S.db)) return true; toast('Still c
 
 /* ---------- toast ---------- */
 let toastT;
+for (const k of (store.get('lt-fold') || '').split(',')) if (k) F.fold[k] = true;
+const fold = (k, on) => { F.fold[k] = on; store.set('lt-fold', Object.keys(F.fold).filter(x => F.fold[x]).join()); };
 function toast(text, undo) {
   const t = $('#toast'); clearTimeout(toastT); t.textContent = '';
   t.append(Object.assign(document.createElement('span'), { textContent: text }));
@@ -315,7 +318,9 @@ const bodies = {
     return `${toSort(all.filter(t => t.status === 'new').sort(sorts[how]))}<div class="board">${STATUS.map(([k, l]) => {
       let a = all.filter(t => t.status === k || (k === 'done' && t.status === 'wont')).sort((k === 'done' ? shut : sorts)[how]); const n = a.length;
       if (k === 'done' && !F.allDone) a = a.slice(0, 5);
-      return `<section class="col" data-status="${k}"><h2>${k === 'done' ? 'Closed' : l} <small>${n}</small></h2>${a.length ? list(a, card.tickets) : '<p class="nil">None</p>'}${n > a.length ? `<button class="link" type="button" data-act="alldone">Show all ${n}</button>` : ''}</section>`;
+      /* a search looks in every group, so nothing it finds is folded out of sight */
+      const name = `${k === 'done' ? 'Closed' : l} <small>${n}</small>`, shown = F.q || !F.fold[k];
+      return `<section class="col" data-status="${k}"><h2>${F.q ? name : `<button type="button" class="fold" data-act="fold" data-v="${k}" aria-expanded="${shown}">${name}</button>`}</h2>${!shown ? '' : a.length ? list(a, card.tickets) : '<p class="nil">None</p>'}${shown && n > a.length ? `<button class="link" type="button" data-act="alldone">Show all ${n}</button>` : ''}</section>`;
     }).join('')}</div>`;
   },
   todos: () => {
@@ -594,7 +599,7 @@ const saveLook = (p, look) => queue(`config/look-${p}`, () => S.db.doc(`config/l
 function addNew(c, p) {
   const d = blank[c](), id = uid(); for (const k in p) d[k] = p[k];
   for (const k of ['steps', 'log', 'done', 'did']) if (d[k]) { if (!(k in blank[c]())) delete d[k]; else for (const i in d[k]) if (d[k][i] === null) delete d[k][i]; }
-  closeEd(1); F.ask = null; F.q = F.who = F.area = F.fun = ''; F.hot = id; create(c, d, id);
+  closeEd(1); F.ask = null; F.q = F.who = F.area = F.fun = ''; F.hot = id; if (c === 'tickets') fold(d.status, false); create(c, d, id);
   if (S.live[c] && !S.demo && !find(c, id)) { raw[c][id] = d; S.live[c] = [...S.live[c], norm[c](id, d)]; }
   head(); render();
   /* Today only lists what needs doing soon. If the new one isn't there, go to where it is */
@@ -623,6 +628,13 @@ function setKind(to) {
 }
 const addNote = () => { const e = $('#e_note'); if (e && e.value.trim()) { setSub('log', uid(), { t: e.value.trim(), at: Date.now(), by: me() }); e.value = ''; } };
 const addKid = () => { const e = $('#e_kid'), name = e?.value.trim(); if (name) { setSub('kids', 'k' + uid(), { name, o: Date.now() }); e.value = ''; } };
+/* finishing a step puts an open ticket in progress. Unticking it again before saving puts the ticket back */
+function tickStep(i, d) {
+  setSub('steps', i, { d }); if (ed.c !== 'tickets') return;
+  const now = $('#e_status').value, ticked = cur('steps').some(([k, s]) => s.d && !ed.x.steps.find(x => x.id === k)?.d);
+  if (d && now === 'open') { setField('e_status', 'doing'); ed.moved = true; toast('This ticket is now in progress.'); }
+  else if (ed.moved && !ticked) { setField('e_status', 'open'); ed.moved = false; toast('This ticket is open again.'); }
+}
 /* a step being reworded: hold on to what's typed, even if something else redraws the list */
 const keepStep = () => { const e = $('#e_text'), i = e?.closest('.step').dataset.i, t = e?.value.trim(), x = t && cur('steps').find(s => s[0] === i); if (x && t !== x[1].t) (ed.sub.steps ||= {})[i] = { ...ed.sub.steps[i], t }; };
 const stepRow = i => $(`#steps [data-i="${CSS.escape(i)}"]`);
@@ -727,10 +739,10 @@ const acts = {
   sort: b => { const v = b.dataset.v, id = b.dataset.id; if (v === 'tickets') convert('tickets', id, 'tickets', { status: 'open' }); else if (v === 'wont') setStatus(id, 'wont'); else { F.ask = { id, q: v === 'todos' ? 'often' : 'who' }; render(); $(`[data-act=answer][data-id="${id}"]`)?.focus({ preventScroll: true }); } },
   answer, unask: () => { F.ask = null; render(); }, later: b => { F.ask = { id: b.dataset.id, q: 'later' }; render(); },
   new: b => can() && edit(b.dataset.c, null), who: b => tapWho(b.dataset.v), paint: b => setColours({ [b.dataset.k]: b.dataset.v }), mix: b => openMixer(b.dataset.k), scheme: b => setColours(SCHEMES[b.dataset.v][1]), addkid: () => { addKid(); $('#e_kid').focus(); },
-  opt: b => setField(b.dataset.for, b.dataset.v), kind: b => setKind(b.dataset.v),
+  opt: b => { if (b.dataset.for === 'e_status') ed.moved = false; setField(b.dataset.for, b.dataset.v); }, kind: b => setKind(b.dataset.v),
   backup, showload: () => { $('#loadBox').hidden = false; $('#bk').focus(); }, load: loadBackup,
   iam: b => { store.set('lt-me', b.dataset.v); render(); }, lock: leave, fresh: () => enter(S.fresh), reload: () => location.reload(),
-  demo, undemo: () => { S.demo = null; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
+  demo, undemo: () => { S.demo = null; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, fold: b => { fold(b.dataset.v, !F.fold[b.dataset.v]); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
   noidea: b => restIdea(b.dataset.c, b.dataset.t), idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
   close: () => closeEd(), discard: () => closeEd(1), stay: () => foot(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep, stepedit: b => editStep(b.closest('.step').dataset.i), stepok: () => editStep(''),
   edone: () => {
@@ -754,7 +766,7 @@ document.addEventListener('change', e => {
   if (t.dataset.mix) syncColours();
   else if (t.id === 'e_ru') reveal();
   else if (t.dataset.kid) { const name = t.value.trim(); if (name) setSub('kids', t.dataset.kid, { name, o: cur('kids').find(k => k[0] === t.dataset.kid)?.[1].o || 0 }); else subs(); }
-  else if (t.dataset.step) setSub('steps', t.dataset.step, { d: t.checked });
+  else if (t.dataset.step) tickStep(t.dataset.step, t.checked);
   else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort[t.dataset.c] = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; render(); }
 });
 document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.mix) mixing(e.target); if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
