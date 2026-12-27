@@ -133,10 +133,12 @@ dialog form{display:flex;flex-direction:column;height:100%}
 .df .go{background:var(--c);color:var(--on);border:0;border-radius:8px;min-height:48px;padding:0 26px;font-weight:750}
 .df .no{background:none;border:1.5px solid var(--line);border-radius:8px;min-height:48px;padding:0 18px;font-weight:650}
 .df .del{margin-left:auto;color:var(--late)}
-.f{display:grid;gap:5px;font-weight:650;font-size:15px}
+.f{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;align-content:start;font-weight:650;font-size:15px}.f>[hidden]{display:none}
 .f input,.f select,.f textarea,.row input[type=text],.row input[type=date]{width:100%;min-height:46px;border:1.5px solid var(--line);border-radius:8px;background:transparent;padding:8px 12px;font-size:16px;font-weight:400}
 .f textarea.ti{min-height:62px!important;font-size:18px;font-weight:600}.f textarea,.box{field-sizing:content;max-height:40vh}
 .box{width:100%;min-height:92px;border:1.5px solid var(--line);border-radius:8px;background:transparent;padding:10px 12px;font-size:16px;margin-bottom:8px}
+/* left to itself, an iPhone draws a date field wider than its box and over whatever is beside it (WebKit bug 301648) */
+input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;align-items:center;text-align:left}::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
 .row select{min-height:46px;border:1.5px solid var(--line);border-radius:8px;background:transparent;padding:0 12px;flex:1}.row input.short{width:76px;flex:none}.wrap{flex-wrap:wrap}
 .opt{display:flex;flex-wrap:wrap;gap:8px}.opt button{min-height:46px;border:1.5px solid var(--line);border-radius:8px;background:none;padding:0 15px;font-weight:650}.opt button:hover{border-color:var(--ink)}.opt button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}.kinds button[class^=k-][aria-pressed=true],.k-new .kinds button[class^=k-]{background:var(--c);border-color:var(--c);color:var(--on)}
 .f textarea{min-height:92px;resize:vertical;line-height:1.45}

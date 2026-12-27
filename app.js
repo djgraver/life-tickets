@@ -31,7 +31,7 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v10';
+const VERSION = 'v11';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -494,7 +494,11 @@ function mixing(e) {
   ed.painted = true; syncColours(m === 'hex');
 }
 const repIn = (v, never) => { const x = rep(v) || { n: 1, u: '' }; return `<div class="row"><input type="text" inputmode="numeric" id="e_rn" name="e_rn" maxlength="3" value="${x.n}" aria-label="How many" class="short"><select id="e_ru" name="e_ru" aria-label="Unit">${opts([['', never], ['d', 'days'], ['w', 'weeks'], ['m', 'months'], ['y', 'years']], x.u)}</select></div>`; };
-const areaIn = v => field('e_area', 'Area', inp('e_area', v, 'list="areas" maxlength="40" autocomplete="off" placeholder="Home, Car, Garden"')) + `<datalist id="areas">${areas().map(a => `<option value="${esc(a)}">`).join('')}</datalist>`;
+/* a real list, since iPhones don't drop down suggestions for a text box. The hidden field holds the answer */
+const areaList = v => opts([['', 'None'], ...[...new Set([...areas(), v])].filter(Boolean).map(a => [a, a]), ['+', 'Add a new one…']], v);
+const areaIn = v => `<div class="f"><label for="e_areas">Area</label><select id="e_areas">${areaList(v)}</select><input type="text" id="e_new" maxlength="40" autocomplete="off" placeholder="Its name" aria-label="Name of the new area" hidden><input type="hidden" id="e_area" name="e_area" value="${esc(v)}"></div>`;
+const showArea = v => { $('#e_areas').innerHTML = areaList(v); $('#e_new').hidden = true; };
+const areaOf = v => { const s = v.trim(); return areas().find(a => a.toLowerCase() === s.toLowerCase()) || s; };
 const kindRow = (c, t) => `<fieldset><legend>What is it?</legend><div class="opt kinds">${Object.entries(KIND).map(([k, l]) => `<button type="button" class="k-${k}" data-act="kind" data-v="${k}" aria-pressed="${k === c && t.status !== 'new'}">${l}</button>`).join('')}${t.status === 'new' ? '<button type="button" data-act="kind" data-v="wont" aria-pressed="false">Won’t do</button>' : ''}</div></fieldset>`;
 const desc = t => field('e_title', 'Description', `<textarea id="e_title" name="e_title" class="ti" rows="2" maxlength="500">${esc(t.title)}</textarea>`);
 const more = (label, v) => field('e_notes', label, `<textarea id="e_notes" name="e_notes" maxlength="8000">${esc(v)}</textarea>`);
@@ -503,7 +507,7 @@ const stepsIn = '<fieldset><legend>Steps</legend><div id="steps"></div><div clas
 const doneB = (t, label) => t.id ? `<button type="button" class="doit" data-act="edone">${label}</button>` : '';
 /* tickets and to-dos share one layout. Only tickets have a status and a priority; only to-dos come round again */
 const job = (c, t) => desc(t) + kindRow(c, t) + (c === 'todos' ? '' : pickOne('e_status', 'Where is it up to?', [...STATUS, ['wont', 'Won’t do']], t.status) + `<div id="waitBox"${t.status === 'waiting' ? '' : ' hidden'}>${field('e_waiting', 'Waiting on', inp('e_waiting', t.waiting, 'maxlength="120"'))}</div>`
-  + pickOne('e_pri', 'Priority', PRI.map((p, i) => [i, p]), t.pri)) + whoIn('Whose job is it?', t.who) + `<div class="g2">${field('e_due', 'Due', inp('e_due', c === 'todos' ? t.next : t.due, 'type="date"'))}<div>${areaIn(t.area)}</div></div>`
+  + pickOne('e_pri', 'Priority', PRI.map((p, i) => [i, p]), t.pri)) + whoIn('Whose job is it?', t.who) + `<div class="g2">${field('e_due', 'Due', inp('e_due', c === 'todos' ? t.next : t.due, 'type="date"'))}${areaIn(t.area)}</div>`
   + (c === 'todos' ? `<fieldset><legend>How often?</legend>${repIn(t.every, 'Just once')}</fieldset><div id="fromBox"${t.every ? '' : ' hidden'}>${pickOne('e_from', 'Count the next one from', [['done', 'The day it’s done'], ['due', 'The day it was due']], t.from)}</div>` : '')
   + more('More detail', t.notes) + stepsIn + `<fieldset><legend>Work notes</legend><div class="row"><input type="text" id="e_note" maxlength="1000" placeholder="What happened?" aria-label="New work note"><button type="button" data-act="addnote">Add</button></div><div id="log"></div></fieldset>`
   + (c === 'todos' && t.id ? '<fieldset><legend>Times it was done</legend><div id="hist"></div></fieldset>' : '');
@@ -540,7 +544,7 @@ function foot(leaving = false) {
 const colourTitle = () => { $('#colT').textContent = `Colours for ${nameOf($('#e_me').value || 'a')}`; };
 const setField = (id, v) => {
   const e = $('#' + id); if (!e) return; e.value = v; $$(`#ed [data-for="${id}"]`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(v)));
-  if (id === 'e_status') reveal(); if (id === 'e_who') showWho();
+  if (id === 'e_status') reveal(); if (id === 'e_area') showArea(v); if (id === 'e_who') showWho();
   if (id === 'e_me' && ed?.look) { ed.look = lookOf(v); ed.painted = false; colourTitle(); showColours(); }
 };
 const vals = () => Object.fromEntries($$('#ed [name]').map(e => [e.name, e.value]));
@@ -569,8 +573,8 @@ function changes() {
   keepStep(); addNote(); addStep();
   const gap = () => { const n = parseInt(v.e_rn), u = v.e_ru; return u ? (n > 0 ? n : 1) + u : ''; }, w = { title: v.e_title.trim(), notes: v.e_notes };
   if (v.e_who !== undefined) w.who = v.e_who;
-  if (c === 'tickets' && v.e_status) Object.assign(w, { status: v.e_status, pri: +v.e_pri, due: DY(v.e_due), area: v.e_area.trim(), waiting: v.e_waiting.trim() });
-  if (c === 'todos') Object.assign(w, { every: gap(), next: DY(v.e_due), from: v.e_from, area: v.e_area.trim() });
+  if (c === 'tickets' && v.e_status) Object.assign(w, { status: v.e_status, pri: +v.e_pri, due: DY(v.e_due), area: areaOf(v.e_area), waiting: v.e_waiting.trim() });
+  if (c === 'todos') Object.assign(w, { every: gap(), next: DY(v.e_due), from: v.e_from, area: areaOf(v.e_area) });
   if (c === 'fun') w.goal = gap();
   const p = {}; for (const k in w) if (w[k] !== x[k]) p[k] = w[k];
   if (p.status) p.closed = SHUT.includes(p.status) ? Date.now() : null;
@@ -765,11 +769,12 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.mix) syncColours();
   else if (t.id === 'e_ru') reveal();
+  else if (t.id === 'e_areas') { const n = $('#e_new'), add = t.value === '+'; n.hidden = !add; n.value = ''; $('#e_area').value = add ? '' : t.value; if (add) n.focus(); }
   else if (t.dataset.kid) { const name = t.value.trim(); if (name) setSub('kids', t.dataset.kid, { name, o: cur('kids').find(k => k[0] === t.dataset.kid)?.[1].o || 0 }); else subs(); }
   else if (t.dataset.step) tickStep(t.dataset.step, t.checked);
   else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort[t.dataset.c] = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; render(); }
 });
-document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.mix) mixing(e.target); if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
+document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.mix) mixing(e.target); if (e.target.id === 'e_new') $('#e_area').value = e.target.value; if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
 document.addEventListener('toggle', e => { const k = e.target.dataset?.k; if (e.target.matches?.('details.tb')) e.target.open ? tbOpen.add(k) : tbOpen.delete(k); }, true);
 document.addEventListener('pointerdown', e => { const g = e.target.closest?.('.grip'); if (g && !e.button) dragStep(e, g); });
 document.addEventListener('keydown', e => {
