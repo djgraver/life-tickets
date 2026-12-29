@@ -1,7 +1,7 @@
 // The Firebase side of the app: finding a list by its passkey, and keeping it in sync.
 // `npm run build` bundles this file into firebase.js, which is committed so GitHub Pages can serve it as is.
 import { initializeApp } from 'firebase/app';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDocFromServer, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, deleteField } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, collection, doc, getDocFromServer, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, deleteField, disableNetwork, enableNetwork } from 'firebase/firestore';
 
 // Everything is stored under homes/<key>/, where the key is made from the passkey.
 // Capitals and extra spaces don't matter, because phone keyboards add them by themselves.
@@ -61,5 +61,8 @@ export async function connect() {
       move: (from, to, d) => writeBatch(fs).set(doc(fs, at(to)), d).delete(doc(fs, at(from))).commit()
     };
   };
-  return { find, home };
+  // iPhones cut the connection of an app in the background, and it can take a while to notice. This starts a new one at once.
+  const wake = async () => { await disableNetwork(fs); await enableNetwork(fs); };
+
+  return { find, home, wake };
 }

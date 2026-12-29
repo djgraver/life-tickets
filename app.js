@@ -31,7 +31,8 @@ const step = (s, e) => {
 
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
-const VERSION = 'v13';
+/* index.html asks for style.css and app.js by this version too, so a page never mixes new and old files. Change all three */
+const VERSION = 'v14';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -47,6 +48,8 @@ const S = { live: { tickets: [], todos: [], fun: [], cfg: {} }, demo: null, read
 const F = { q: '', who: '', area: '', sort: { tickets: 'new', todos: 'due', fun: 'next' }, fun: '', range: '12w', allDone: false, ask: null, hot: null, fold: {} };
 let view = 'today', ed = null, lastDay = today();
 const D = () => S.demo || S.live;
+/* for this visit only, so it lasts through a reload */
+const visit = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { } } };
 /* F.fold: which status groups are folded away on Tickets. Each device remembers its own */
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { } } };
 /* nobody signs in, so each device remembers who uses it */
@@ -818,7 +821,41 @@ document.addEventListener('dragend', () => { dragId = null; $$('.col.over').forE
 const route = () => { const h = location.hash.slice(1), v = Object.hasOwn(VIEWS, h) ? h : 'today'; if (v !== view || !$('#body')) { view = v; F.q = ''; F.ask = null; head(); render(); scrollTo(0, 0); } };
 addEventListener('hashchange', route);
 const tickDay = () => { if (today() !== lastDay) { lastDay = today(); render(); } };
-setInterval(tickDay, 60000); document.addEventListener('visibilitychange', () => document.hidden || tickDay());
+setInterval(tickDay, 60000);
+
+/* ---------- staying up to date ---------- */
+/* a reload brings the newest version of the app as well as the newest entries */
+const reload = () => { visit.set('lt-from', VERSION); location.reload(); };
+const reloaded = ok => { const from = visit.get('lt-from'); if (!from) return; visit.set('lt-from', ''); toast(!ok ? 'No connection. This is the last copy.' : from === VERSION ? 'Up to date.' : `Updated to ${VERSION}.`); };
+/* if a new version is out, move to it, unless something is being written. Once each, in case an old copy comes back */
+async function update() {
+  const v = await fetch('app.js', { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(s => /^const VERSION = '(\w+)';/m.exec(s)?.[1]).catch(() => '');
+  if (!v || v === VERSION || v === visit.get('lt-tried') || ed || S.demo || document.hidden) return;
+  visit.set('lt-tried', v); reload();
+}
+const IPHONE = 'standalone' in navigator;
+/* when the app was last in front of someone. Not every iPhone says so on the way back, so getting focus counts too, less often */
+let seen = Date.now();
+const back = gap => {
+  if (document.hidden || Date.now() - seen < gap) return; seen = Date.now(); tickDay(); if (S.mode !== 'fb') return;
+  if (IPHONE) S.fb?.wake?.().catch(() => { /* it carries on trying by itself */ });
+  update();
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) seen = Date.now(); else { tickDay(); back(5000); } });
+for (const e of ['focus', 'pageshow']) addEventListener(e, () => back(60000));
+/* an iPhone's home screen apps have no pull to refresh, only the page moving down, so this adds it */
+if (navigator.standalone) {
+  const chip = document.body.appendChild(document.createElement('div')), FAR = 90; let x0, y0 = null, d = 0; chip.id = 'pull';
+  chip.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5M17.5 2v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const show = n => { d = n; chip.style.transform = n ? `translate(-50%,${Math.min(n * .7, 84)}px) rotate(${n * 3}deg)` : ''; chip.classList.toggle('far', n >= FAR); };
+  document.addEventListener('touchstart', e => { y0 = null; if (e.touches.length === 1 && scrollY <= 0 && !ed) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (y0 === null) return; const t = e.touches[0], n = t.clientY - y0;
+    if (e.touches.length > 1 || scrollY > 0 || n < -4 || (!d && Math.abs(t.clientX - x0) > Math.max(n, 8))) { y0 = null; show(0); } else show(n < 8 ? 0 : n);
+  }, { passive: true });
+  const end = go => { if (y0 === null) return; y0 = null; if (go && d >= FAR) { chip.classList.add('spin'); reload(); } else show(0); };
+  document.addEventListener('touchend', () => end(true)); document.addEventListener('touchcancel', () => end(false));
+}
 
 /* ---------- start: keep what was being typed when the page updates itself ---------- */
 const hot = window.claude?.hot;
@@ -848,17 +885,19 @@ function enter(key) { store.set('lt-key', key); clear(''); listen(S.fb.home(key)
 function leave() { for (const k of ['lt-key', 'lt-me', 'lt-look']) store.set(k, ''); clear('passkey'); }
 async function viaFirebase() {
   S.mode = 'fb';
-  try { S.fb = await (await import('./firebase.js')).connect(); const key = store.get('lt-key'); if (key) enter(key); else clear('passkey'); }
+  try { S.fb = await (await import(`./firebase.js?${VERSION}`)).connect(); const key = store.get('lt-key'); if (key) enter(key); else clear('passkey'); }
   catch (e) { console.error(e); S.unset = e.message === 'no-config'; S.msg = S.unset ? 'This copy isn’t connected to Firebase yet. Add firebase-config.json, as the README describes.' : 'The app could not start. Check your connection and reload the page.'; render(); }
 }
 function listen(db) {
   S.db = db; const need = new Set(['tickets', 'todos', 'fun', 'cfg']);
   const slow = setTimeout(() => { S.msg = 'Your saved data can’t be reached yet. Still trying.'; render(); }, 10000);
+  if (visit.get('lt-from')) setTimeout(() => reloaded(false), 8000);
   const got = (k, snap) => {
     /* a copy kept on this device is good enough to show on Firestore, which catches up by itself */
     if (!snap.metadata.fromCache || (S.mode === 'fb' && (snap.docs ? snap.docs.length : snap.data()))) need.delete(k); else if (S.mode === 'fb' && need.size < 4 && !navigator.onLine) need.clear();
     if (!need.size && !S.ready) { clearTimeout(slow); S.ready = true; S.msg = ''; setTimeout(reopen); }
     if (S.ready && !S.demo) render();
+    if (S.mode === 'fb' && S.ready) { if (!navigator.onLine) reloaded(false); else if (k === 'tickets' && !snap.metadata.fromCache) reloaded(true); }
   };
   const fail = e => { clearTimeout(slow); S.ready = false; if (S.mode === 'fb' && e?.code === 'permission-denied') S.gate = 'denied'; else S.msg = 'The connection to your saved data was lost. Reopen the page to carry on.'; render(); };
   for (const c of ['tickets', 'todos', 'fun']) stops.push(db.collection(c).onSnapshot(q => {

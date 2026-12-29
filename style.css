@@ -120,6 +120,7 @@ option{background:var(--paper);color:var(--ink);font-weight:400}
 details.tb{font-size:14px;margin-top:6px}details.tb summary{cursor:pointer;color:var(--mute);padding:10px 0}
 .scroll{overflow-x:auto;max-height:300px}
 table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{text-align:end;padding:5px 8px;border-bottom:1px solid var(--line);font-weight:500}th:first-child,td:first-child{text-align:start;padding-left:0}thead th{color:var(--mute)}
+#pull{position:fixed;z-index:40;left:50%;top:-52px;width:44px;height:44px;display:grid;place-content:center;border-radius:50%;background:var(--on);color:color-mix(in srgb,var(--nc) 55%,var(--on));box-shadow:0 2px 12px #0005;transform:translate(-50%,0)}#pull.far{color:var(--nc);box-shadow:0 0 0 5px color-mix(in srgb,var(--on) 45%,#0000),0 2px 12px #0005}#pull.spin{top:32px;transform:none!important;margin-left:-22px;animation:spin .8s linear infinite}@keyframes spin{to{rotate:1turn}}
 #tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:light-dark(#fff,#15131a);border-radius:7px;padding:8px 11px;font-size:14px;line-height:1.45;display:none;max-width:240px}
 #tip i{display:inline-block;width:12px;height:3px;border-radius:2px;background:var(--p);vertical-align:middle;margin-right:7px}
 .seg{display:inline-flex;margin-top:18px;border-radius:9px;background:color-mix(in srgb,var(--on) 16%,transparent);padding:3px;flex-wrap:wrap}
@@ -202,4 +203,4 @@ legend{font-weight:650;font-size:15px;padding:0 0 6px}
  #toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
  .flt input{flex-basis:100%;max-width:none}.flt select{flex:1 1 0}
 }
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

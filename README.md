@@ -45,6 +45,8 @@ In the old copy: Settings, Copy a backup. In this one: Settings, Load a backup. 
 
 `npm start` and `npm test` need Java 25 or later.
 
+For a new version, change `VERSION` in `app.js` and the two `?v…` in `index.html` to match. Phones that have the app open pick it up the next time someone comes back to it.
+
 | File | |
 |---|---|
 | `app.js` | the app |
