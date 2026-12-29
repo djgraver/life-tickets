@@ -32,7 +32,7 @@ const step = (s, e) => {
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
 /* index.html asks for style.css and app.js by this version too, so a page never mixes new and old files. Change all three */
-const VERSION = 'v14';
+const VERSION = 'v15';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -287,7 +287,7 @@ const heads = {
 };
 
 /* ---------- bodies ---------- */
-const filters = extra => `<div class="flt" id="flt"><input id="fq" type="search" placeholder="Search" aria-label="Search" value="${esc(F.q)}">${extra}</div>`;
+const filters = extra => `<div class="flt" id="flt"><div class="find"><input id="fq" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search" aria-label="Search" value="${esc(F.q)}"><button type="button" data-act="unfind" aria-label="Clear the search" title="Clear">×</button></div>${extra}</div>`;
 const SORTS = { tickets: [['new', 'Newest'], ['old', 'Oldest'], ['pri', 'Priority'], ['due', 'Due date']], todos: [['due', 'Due date'], ['new', 'Newest'], ['old', 'Oldest']], fun: [['next', 'Next due'], ['since', 'Longest since'], ['new', 'Newest'], ['old', 'Oldest']] };
 const sorts = { new: (a, b) => b.created - a.created || b.n - a.n, old: (a, b) => a.created - b.created || a.n - b.n, pri: byPri, due: byDue, since: (a, b) => funAge(b) - funAge(a), next: (a, b) => (funNext(a) || '9999').localeCompare(funNext(b) || '9999') || funAge(b) - funAge(a) || b.created - a.created };
 const hit = x => (!F.q || [x.title, x.notes, x.area, x.n && String(x.n), ...(x.log || []).map(l => l.t), ...(x.steps || []).map(s => s.t)].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || x.area === F.area);
@@ -773,7 +773,7 @@ const acts = {
   opt: b => { if (b.dataset.for === 'e_status') ed.moved = false; setField(b.dataset.for, b.dataset.v); }, kind: b => setKind(b.dataset.v),
   backup, showload: () => { $('#loadBox').hidden = false; $('#bk').focus(); }, load: loadBackup,
   iam: b => { store.set('lt-me', b.dataset.v); render(); }, lock: leave, fresh: () => enter(S.fresh), reload: () => location.reload(),
-  demo, undemo: () => { S.demo = null; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, fold: b => { fold(b.dataset.v, !F.fold[b.dataset.v]); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
+  demo, undemo: () => { S.demo = null; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, unfind: () => { const q = $('#fq'); q.value = F.q = ''; render(); if (drag) q.focus(); }, fold: b => { fold(b.dataset.v, !F.fold[b.dataset.v]); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
   noidea: b => restIdea(b.dataset.c, b.dataset.t), idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
   close: () => closeEd(), discard: () => closeEd(1), stay: () => foot(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep, stepedit: b => editStep(b.closest('.step').dataset.i), stepok: () => editStep(''),
   edone: () => {

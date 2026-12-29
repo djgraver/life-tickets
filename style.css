@@ -61,7 +61,10 @@ main{padding:16px var(--gr) 64px var(--gl);max-width:1400px}
 .empty{color:var(--mute);max-width:56ch;padding:6px 0 12px}
 .flt{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
 .flt input,.flt select{height:38px;border:1px solid var(--line);border-radius:7px;background-color:var(--paper);padding:0 9px;font-size:16px}
-.flt input{flex:1 1 180px;max-width:320px}.flt select{flex:0 1 auto;max-width:190px;padding-right:22px}
+/* iPhones have no x of their own in a search box, so every phone gets this one */
+.find{position:relative;flex:1 1 180px;max-width:320px}.find input{width:100%;-webkit-appearance:none;appearance:none;padding-right:42px}.find input::-webkit-search-cancel-button{display:none}
+.find button{position:absolute;inset:0 0 0 auto;width:42px;border:0;background:none;color:var(--mute);font-size:24px;line-height:1}.find input:placeholder-shown+button{display:none}
+.flt select{flex:0 1 auto;max-width:190px;padding-right:22px}
 .two{display:grid;gap:30px 28px;grid-template-columns:minmax(0,1fr)}
 .sec{margin-bottom:26px}.sec>h2,.col>h2{display:flex;gap:8px;align-items:baseline;margin-bottom:10px}
 h2 small{font-size:15px;font-weight:500;color:var(--mute);font-stretch:100%}
@@ -201,6 +204,6 @@ legend{font-weight:650;font-size:15px;padding:0 0 6px}
  .flt select{padding:0 16px 0 6px;background-position:calc(100% - 10px) 50%,calc(100% - 5px) 50%}#badge:not(:empty){min-width:19px;padding:0 4px;margin-left:3px;line-height:19px;font-size:13px}.act button{padding:0 14px}
  .hrow .sub:not(#date){display:none}
  #toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
- .flt input{flex-basis:100%;max-width:none}.flt select{flex:1 1 0}
+ .find{flex-basis:100%;max-width:none}.flt select{flex:1 1 0}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
