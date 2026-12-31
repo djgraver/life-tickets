@@ -32,7 +32,7 @@ const step = (s, e) => {
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
 /* index.html asks for style.css and app.js by this version too, so a page never mixes new and old files. Change all three */
-const VERSION = 'v15';
+const VERSION = 'v16';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -159,7 +159,7 @@ function toast(text, undo) {
   t.append(Object.assign(document.createElement('span'), { textContent: text }));
   if (undo) { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Undo' }); b.onclick = () => { undo(); t.style.display = 'none'; }; t.append(b); }
   else t.append(Object.assign(document.createElement('span'), { textContent: '\u00a0' }));
-  (ed ? $('#ed') : document.body).append(t);
+  (ed ? $('#ed') : front()).append(t);
   t.style.display = 'flex'; toastT = setTimeout(() => t.style.display = 'none', 7000);
 }
 
@@ -232,29 +232,31 @@ const question = (id, back = 'Back') => { const [q, a] = ASK[F.ask.q](); return 
 
 /* on Today a card is only a line to read: no buttons, and tapping it opens the item */
 const glance = () => view === 'today';
+const line = (cls, x, c, stub, m) => `<article class="tk ${cls}${mark(x)}>${stub}<div class="bd">${title(c, x)}${meta(m)}${x.why || ''}</div></article>`;
 const prio = t => t.pri !== 2 ? `<span class="pri">${PRI[t.pri]}</span>` : '';
 const held = t => t.status === 'waiting' && t.waiting ? `<span>Waiting on ${esc(t.waiting)}</span>` : '';
 const steps = t => t.steps.length ? `<span class="st">${t.steps.filter(s => s.d).length} of ${plural(t.steps.length, 'step')}</span>` : '';
+const over = t => `<span>${t.status === 'wont' ? 'Won’t do' : 'Done'}${t.closed ? ' ' + fmt(at(t.closed)) : ''}</span>`;
 const meta = (s, cls = '') => s ? `<div class="meta${cls}">${s}</div>` : '';
 const card = {
-  new: t => glance() ? `<article class="tk k-new" data-id="${esc(t.id)}"><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}${meta('<span>Is it a ticket, a to-do or recreation?</span>')}</div></article>` : `<article class="tk k-new" data-id="${esc(t.id)}"><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
+  new: t => glance() ? line('k-new', t, 'tickets', `<div class="stub"><small>No.</small>${t.n}</div>`, '<span>Is it a ticket, a to-do or recreation?</span>') : `<article class="tk k-new" data-id="${esc(t.id)}"><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
 ${asking(t.id) ? question(t.id) : `<p class="q">What is it?</p><div class="act sort">${btn('Ticket', 'sort', t.id, 'data-v="tickets"', 'k-tickets')}${btn('To-do', 'sort', t.id, 'data-v="todos"', 'k-todos')}${btn('Recreation', 'sort', t.id, 'data-v="fun"', 'k-fun')}${btn('Won’t do', 'sort', t.id, 'data-v="wont"')}</div>`}</div></article>`,
   tickets: t => {
     const age = t.created ? ago(at(t.created)) : 0, shut = SHUT.includes(t.status), go = (s, l, cls) => btn(l, 'status', t.id, `data-v="${s}"`, cls);
-    if (glance()) return `<article class="tk k-tickets${mark(t)}><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}${meta(tag(t) + prio(t) + due(t.due) + held(t) + who(t.who) + steps(t))}</div></article>`;
+    if (glance()) return line(`k-tickets${shut ? ' on' : ''}`, t, 'tickets', `<div class="stub"><small>No.</small>${t.n}</div>`, (shut ? over(t) : tag(t) + prio(t) + due(t.due) + held(t)) + who(t.who) + steps(t));
     return `<article class="tk k-tickets${shut ? ' on' : ''}${mark(t)}${drag ? ' draggable="true"' : ''}><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
-<div class="meta">${tag(t)}${shut ? `<span>${t.status === 'wont' ? 'Won’t do' : 'Done'}${t.closed ? ' ' + fmt(at(t.closed)) : ''}</span>` : `${prio(t)}${due(t.due)}${held(t)}`}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}${!shut && age ? `<span>${plural(age, 'day')} old</span>` : ''}</div>
+<div class="meta">${tag(t)}${shut ? over(t) : `${prio(t)}${due(t.due)}${held(t)}`}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}${!shut && age ? `<span>${plural(age, 'day')} old</span>` : ''}</div>
 <div class="act">${shut ? go('open', 'Reopen') : go('done', 'Done', 'main') + (t.status === 'open' ? go('doing', 'Start') : t.status === 'doing' ? go('waiting', 'Waiting') : go('doing', 'Carry on'))}${editB('tickets', t)}</div></div></article>`;
   },
   todos: t => {
     const n = t.next ? -ago(t.next) : null, stub = `<div class="stub days">${t.ended ? '<small>Done</small>' : n === null ? '<small>Any<br>time</small>' : n === 0 ? '<small>Due<br>today</small>' : `${Math.abs(n)}<small>${n < 0 ? (n === -1 ? 'day late' : 'days late') : n === 1 ? 'day' : 'days'}</small>`}</div>`;
-    if (glance()) return `<article class="tk k-todos${mark(t)}>${stub}<div class="bd">${title('todos', t)}${meta(tag(t) + who(t.who) + steps(t))}</div></article>`;
+    if (glance()) return line(`k-todos${t.ended ? ' on' : ''}`, t, 'todos', stub, tag(t) + who(t.who) + steps(t));
     return `<article class="tk k-todos${t.ended ? ' on' : ''}${mark(t)}>${stub}<div class="bd">${title('todos', t, tag(t))}${meta(who(t.who) + (t.area ? `<span>${esc(t.area)}</span>` : '') + steps(t), ' one')}
 ${asking(t.id) ? question(t.id) : `<div class="act">${t.ended ? btn('Reopen', 'todo', t.id) : btn('Done', 'todo', t.id, '', 'main') + btn('Later', 'later', t.id)}${editB('todos', t)}</div>`}</div></article>`;
   },
   fun: (f, max) => {
     const d = f.did[0] ? Math.max(0, ago(f.did[0].d)) : null, g = repDays(f.goal), when = g && d !== null ? due(funNext(f)) : '', stub = `<div class="stub days">${d === null ? '<small>Not<br>yet</small>' : d === 0 ? '<small>Today</small>' : `${d}<small>${d === 1 ? 'day' : 'days'}</small>`}</div>`;
-    if (glance()) return `<article class="tk k-fun${mark(f)}>${stub}<div class="bd">${title('fun', f)}${meta(tag(f) + who(f.who, 1) + when)}</div></article>`;
+    if (glance()) return line('k-fun', f, 'fun', stub, tag(f) + who(f.who, 1) + when);
     return `<article class="tk k-fun${mark(f)}>${stub}<div class="bd">${title('fun', f)}
 <div class="since" title="${d === null ? 'Not done yet' : plural(d, 'day') + ' since last time'}${g ? `, aiming for ${every(f.goal)}` : ''}"><b style="width:${d === null ? 0 : Math.max(.6, d / max * 100)}%"></b>${g ? `<u style="left:${Math.min(100, g / max * 100)}%"></u>` : ''}</div>
 <div class="meta">${tag(f)}${who(f.who, 1)}${when}${d === null ? '<span>Never logged</span>' : g ? '' : `<span>Last ${fmt(f.did[0].d)}</span>`}${g ? `<span>Aim: ${every(f.goal)}</span>` : ''}</div>
@@ -279,7 +281,7 @@ const funMax = a => Math.max(30, ...a.map(f => Math.max(f.did[0] ? ago(f.did[0].
 /* ---------- heads (built once per view, numbers refreshed on each render) ---------- */
 const newB = (c, label) => `<button type="button" class="newb" data-act="new" data-c="${c}"><span aria-hidden="true">+</span> ${label}</button>`;
 const heads = {
-  today: () => `<div class="hrow"><div><h1>Today</h1><p class="sub" id="date"></p></div>${newB('tickets', 'New')}</div>`,
+  today: () => `<div class="hrow"><div><h1>Today</h1><p class="sub" id="date"></p></div><div class="hb2"><button type="button" class="seek" data-act="seek" aria-label="Search everything" title="Search everything"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 0 1 0-13M15.4 15.4L21 21" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg></button>${newB('tickets', 'New')}</div></div>`,
   tickets: () => `<div class="hrow"><div><h1>Tickets</h1><p class="sub">Jobs with a start and a finish.</p></div>${newB('tickets', 'New ticket')}</div>`,
   todos: () => `<div class="hrow"><div><h1>To-do</h1><p class="sub">Small jobs, and the ones that keep coming round.</p></div>${newB('todos', 'New to-do')}</div>`,
   recreation: () => `<div class="hrow"><div><h1>Recreation</h1><p class="sub">What you enjoy, and how long since you last did it.</p></div>${newB('fun', 'New recreation')}</div>`,
@@ -287,10 +289,16 @@ const heads = {
 };
 
 /* ---------- bodies ---------- */
-const filters = extra => `<div class="flt" id="flt"><div class="find"><input id="fq" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search" aria-label="Search" value="${esc(F.q)}"><button type="button" data-act="unfind" aria-label="Clear the search" title="Clear">×</button></div>${extra}</div>`;
+const findBox = (id, hint, v = '') => `<div class="find"><input id="${id}" type="search" enterkeyhint="search" autocomplete="off" placeholder="${hint}" aria-label="${hint}" value="${esc(v)}"><button type="button" data-act="unfind" aria-label="Clear the search" title="Clear">×</button></div>`;
+const filters = extra => `<div class="flt" id="flt">${findBox('fq', 'Search', F.q)}${extra}</div>`;
 const SORTS = { tickets: [['new', 'Newest'], ['old', 'Oldest'], ['pri', 'Priority'], ['due', 'Due date']], todos: [['due', 'Due date'], ['new', 'Newest'], ['old', 'Oldest']], fun: [['next', 'Next due'], ['since', 'Longest since'], ['new', 'Newest'], ['old', 'Oldest']] };
 const sorts = { new: (a, b) => b.created - a.created || b.n - a.n, old: (a, b) => a.created - b.created || a.n - b.n, pri: byPri, due: byDue, since: (a, b) => funAge(b) - funAge(a), next: (a, b) => (funNext(a) || '9999').localeCompare(funNext(b) || '9999') || funAge(b) - funAge(a) || b.created - a.created };
-const hit = x => (!F.q || [x.title, x.notes, x.area, x.n && String(x.n), ...(x.log || []).map(l => l.t), ...(x.steps || []).map(s => s.t)].join(' ').toLowerCase().includes(F.q.toLowerCase())) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || x.area === F.area);
+/* a search finds things that hold every word, in any order. iPhones type a curly apostrophe and Android a straight one, so they count as the same */
+const plain = s => s.toLowerCase().replace(/[‘’]/g, "'"), words = q => plain(q).split(/\s+/).filter(Boolean);
+const parts = x => [['', x.title], ['More detail', x.notes], ['Area', x.area], ['Waiting on', x.status === 'waiting' && x.waiting], ...(x.steps || []).map(s => ['Step', s.t]), ...(x.log || []).map(l => ['Work note', l.t])].filter(p => p[1]);
+const numbered = (x, w) => !!x.status && w.replace('#', '') === String(x.n), named = (x, w) => folk(x.who).some(p => plain(nameOf(p)).startsWith(w));
+const has = (x, ws, names) => { const s = plain(parts(x).map(p => p[1]).join('\n')); return ws.every(w => s.includes(w) || numbered(x, w) || (names && named(x, w))); };
+const hit = x => has(x, words(F.q)) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || x.area === F.area);
 const forWho = f => !F.fun || (F.fun === 'many' ? folk(f.who).length > 1 : folk(f.who).includes(F.fun));
 /* an idea that was crossed off comes back a month later. The day it was crossed off is saved for everyone */
 const ideaKey = (c, t) => `${c}-${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
@@ -306,12 +314,11 @@ const ideas = (c, arr, have) => { const a = arr.filter(i => !have.some(h => h.ti
 
 const bodies = {
   today: () => {
-    const wk = num(today()) + 7, inWk = s => s && num(s) <= wk, now = [], soon = [], used = new Set();
-    for (const t of openT()) if (inWk(t.due)) { (ago(t.due) >= 0 ? now : soon).push([t.due, card.tickets(t)]); used.add(t.id); } else if (t.pri === 0) { now.push([today(), card.tickets(t)]); used.add(t.id); }
+    const wk = num(today()) + 7, inWk = s => s && num(s) <= wk, now = [], soon = [];
+    for (const t of openT()) if (inWk(t.due)) (ago(t.due) >= 0 ? now : soon).push([t.due, card.tickets(t)]); else if (t.pri === 0) now.push([today(), card.tickets(t)]);
     for (const t of liveTodo()) if (inWk(t.next)) (ago(t.next) >= 0 ? now : soon).push([t.next, card.todos(t)]);
-    const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), left = openT().filter(t => !used.has(t.id)).sort(byPri), go = left.filter(t => t.status === 'doing'), rest = left.filter(t => t.status === 'open').slice(0, 4);
-    const fun = [...D().fun].sort(sorts.next).slice(0, 4);
-    return `<div class="two"><div>${toSort()}${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${rest.length || go.length ? ' Pick something from below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${go.length ? sec('In progress', go.length, list(go, card.tickets)) : ''}${rest.length ? sec('Next up', 'no date set', list(rest, card.tickets) + `<p class="all"><a href="#tickets">See all ${plural(openT().length, 'open ticket')}</a></p>`) : ''}</div>
+    const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), top = topAreas(), fun = [...D().fun].sort(sorts.next).slice(0, 4);
+    return `<div class="two"><div>${toSort()}${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${top.length ? ' Pick something from an area below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${top.length ? sec('Areas', 'open tickets', `<div class="ars">${top.map(([a, n]) => `<button type="button" class="ar k-tickets" data-act="area" data-v="${esc(a)}" aria-label="${esc(a)}, ${plural(n, 'open ticket')}"><b>${n}</b><span>${esc(a)}</span></button>`).join('')}</div>`) : ''}</div>
 <div class="side">${sec('Recreation', 'next due', fun.length ? list(fun, card.fun) : '<p class="empty">Add the things you enjoy under <a href="#recreation">Recreation</a> and the ones that are due show up here.</p>')}<div class="charts">${chart('ahead')}</div></div></div>`;
   },
   tickets: () => {
@@ -338,6 +345,42 @@ const bodies = {
   },
   graphs: () => `<div class="charts">${['flow', 'backlog', 'age', 'chores', 'fun', 'ahead'].map(chart).join('')}</div>`
 };
+
+/* ---------- what opens over Today: a search of everything, or an area's tickets ---------- */
+const box = document.body.appendChild(Object.assign(document.createElement('dialog'), { id: 'sr' })), front = () => box.open ? box : document.body, MOST = 30;
+let fill;
+function pop(name, top, what) {
+  box.setAttribute('aria-label', name); box.innerHTML = `<div class="srb"><div class="srh">${top}<button type="button" data-act="unseek">Close</button></div><div id="res"></div></div>`;
+  fill = what; box.showModal(); fit(); refill(); $('input,h2', box).focus();
+}
+/* drawn again whenever something changes, keeping your place */
+function refill() {
+  const f = document.activeElement, id = f?.closest('#res') && f.dataset.id; $('#res').innerHTML = fill();
+  if (id) $$('#res .ttl').find(b => b.dataset.id === id)?.focus({ preventScroll: true });
+}
+const seek = () => pop('Search everything', findBox('sq', 'Search everything'), results);
+/* the areas with the most open tickets */
+const topAreas = () => { const n = new Map(); for (const t of openT()) if (t.area) n.set(t.area, (n.get(t.area) || 0) + 1); return [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 6); };
+const openArea = a => pop(`${a}, open tickets`, `<h2 tabindex="-1">${esc(a)}</h2>`, () => STATUS.map(([k, l]) => { const g = openT().filter(t => t.area === a && t.status === k).sort(sorts[F.sort.tickets]); return g.length ? sec(l, g.length, list(g, card.tickets)) : ''; }).join('') || '<p class="empty" role="status">No open tickets here.</p>');
+/* the part of the screen the keyboard leaves free */
+const fit = () => { if (box.open && window.visualViewport) box.style.setProperty('--free', Math.round(visualViewport.height) + 'px'); };
+window.visualViewport?.addEventListener('resize', fit);
+/* if the words aren't in the description, show where they were found */
+function why(x, ws) {
+  const off = ws.filter(w => !plain(x.title).includes(w) && !numbered(x, w)), p = off.length && parts(x).slice(1).find(p => off.some(w => plain(p[1]).includes(w))); if (!p) return '';
+  const s = p[1].replace(/\s+/g, ' '), low = plain(s), [i, w] = off.map(w => [low.indexOf(w), w]).filter(a => a[0] >= 0).sort((a, b) => a[0] - b[0])[0], from = i > 24 ? s.lastIndexOf(' ', i - 12) + 1 : 0;
+  return `<p class="why">${p[0]}: ${from ? '…' : ''}${esc(s.slice(from, i))}<mark>${esc(s.slice(i, i + w.length))}</mark>${esc(s.slice(i + w.length, i + 120))}</p>`;
+}
+function results() {
+  const ws = words($('#sq').value); if (!ws.length) return '<p class="empty" role="status">Tickets, to-dos and recreation, along with their steps and notes. Finished ones too.</p>';
+  const rank = x => (SHUT.includes(x.status) || x.ended ? 2 : 0) + (ws.every(w => plain(x.title).includes(w)) ? 0 : 1);
+  return [['tickets', 'Tickets'], ['todos', 'To-do'], ['fun', 'Recreation']].map(([c, name]) => {
+    const a = D()[c].filter(x => has(x, ws, true)).sort((x, y) => rank(x) - rank(y) || sorts.new(x, y));
+    return a.length ? sec(name, a.length, list(a.slice(0, MOST).map(x => ({ ...x, why: why(x, ws) })), x => card[x.status === 'new' ? 'new' : c](x)) + (a.length > MOST ? `<p class="nil">These are the first ${MOST}. Add another word to narrow it down.</p>` : '')) : '';
+  }).join('') || '<p class="empty" role="status">Nothing matches.</p>';
+}
+box.addEventListener('close', () => { document.body.append($('#toast')); box.innerHTML = ''; });
+box.addEventListener('click', e => { if (e.target === box) box.close(); });
 
 /* ---------- graphs ---------- */
 function buckets() {
@@ -446,10 +489,11 @@ function render() {
     if (a && a !== f) a.innerHTML = opts([['', 'All areas'], ...areas().map(x => [x, x])], F.area);
     if (ff && ff !== f) ff.innerHTML = opts([['', 'All recreation'], ['many', 'Together'], ...crew().map(p => [p, nameOf(p)])], F.fun);
   }
-  if (view === 'today') $('#date').textContent = local(today()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  if (view === 'today') $('#date').textContent = local(today()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: innerWidth < 760 ? 'short' : 'long' });
   if (view === 'graphs') $$('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === F.range));
   $('#body').innerHTML = bodies[view]();
   chartRO.disconnect(); $('#tip').style.display = 'none'; $$('svg[data-ch]').forEach(s => chartRO.observe(s));
+  if (box.open) refill();
   if (key && key[0]) $$(`#body [data-act="${key[0]}"]`).find(x => x.dataset.id === key[1] && x.dataset.v === key[2])?.focus({ preventScroll: true });
 }
 const areas = () => [...new Set([...AREAS, ...D().tickets.map(t => t.area), ...D().todos.map(t => t.area)])].filter(Boolean);
@@ -567,7 +611,7 @@ function closeEd(force) {
   if (!ed) return;
   if (!force && ed.leaving) { foot(); return; }
   if (!force && dirty()) { foot(true); $('#ed .go').focus(); return; }
-  document.body.append($('#toast')); ed = null; $('#ed').close(); $('#ed').innerHTML = ''; paint();
+  front().append($('#toast')); ed = null; $('#ed').close(); $('#ed').innerHTML = ''; paint();
 }
 const gap = v => { const n = parseInt(v.e_rn), u = v.e_ru; return u ? (n > 0 ? n : 1) + u : ''; };
 /* what the form changed, or null if it can't be saved yet */
@@ -766,14 +810,14 @@ function introduce() {
   store.set('lt-me', k); saveCfg(k === 'a' ? { a: mine, b: other } : { a: other, b: mine });
 }
 const acts = {
-  open: b => edit(b.dataset.c, b.dataset.id), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), settings: () => S.demo || (S.ready && !S.gate) ? edit('cfg') : S.gate || can(),
+  open: b => { if (box.open) b.focus({ preventScroll: true }); edit(b.dataset.c, b.dataset.id); }, seek, area: b => openArea(b.dataset.v), unseek: () => box.close(), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), settings: () => S.demo || (S.ready && !S.gate) ? edit('cfg') : S.gate || can(),
   sort: b => { const v = b.dataset.v, id = b.dataset.id; if (v === 'tickets') convert('tickets', id, 'tickets', { status: 'open' }); else if (v === 'wont') setStatus(id, 'wont'); else { F.ask = { id, q: v === 'todos' ? 'often' : 'who' }; render(); $(`[data-act=answer][data-id="${id}"]`)?.focus({ preventScroll: true }); } },
   answer, unask: () => { F.ask = null; render(); }, later: b => { F.ask = { id: b.dataset.id, q: 'later' }; render(); },
   new: b => can() && edit(b.dataset.c, null), who: b => tapWho(b.dataset.v), paint: b => setColours({ [b.dataset.k]: b.dataset.v }), mix: b => openMixer(b.dataset.k), scheme: b => setColours(SCHEMES[b.dataset.v][1]), addkid: () => { addKid(); $('#e_kid').focus(); },
   opt: b => { if (b.dataset.for === 'e_status') ed.moved = false; setField(b.dataset.for, b.dataset.v); }, kind: b => setKind(b.dataset.v),
   backup, showload: () => { $('#loadBox').hidden = false; $('#bk').focus(); }, load: loadBackup,
   iam: b => { store.set('lt-me', b.dataset.v); render(); }, lock: leave, fresh: () => enter(S.fresh), reload: () => location.reload(),
-  demo, undemo: () => { S.demo = null; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, unfind: () => { const q = $('#fq'); q.value = F.q = ''; render(); if (drag) q.focus(); }, fold: b => { fold(b.dataset.v, !F.fold[b.dataset.v]); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
+  demo, undemo: () => { S.demo = null; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); render(); }, unfind: b => { const q = $('input', b.parentNode); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); if (drag || box.open) q.focus(); }, fold: b => { fold(b.dataset.v, !F.fold[b.dataset.v]); render(); }, alldone: () => { F.allDone = true; render(); }, range: b => { F.range = b.dataset.v; render(); },
   noidea: b => restIdea(b.dataset.c, b.dataset.t), idea: b => { if (!can()) return; const c = b.dataset.c, d = blank[c](); d.title = b.dataset.t; if (c === 'fun') d.goal = b.dataset.e; else d.every = b.dataset.e; const id = create(c, d); toast(`Added ${d.title}.`, () => erase(c, id)); },
   close: () => closeEd(), discard: () => closeEd(1), stay: () => foot(), delete: () => { const { c, id } = ed; closeEd(1); if (can()) remove(c, id); }, addnote: addNote, addstep: addStep, stepedit: b => editStep(b.closest('.step').dataset.i), stepok: () => editStep(''),
   edone: () => {
@@ -785,7 +829,7 @@ const acts = {
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (b) { acts[b.dataset.act]?.(b); return; }
-  const t = e.target.closest('#body .tk'); if (t && !e.target.closest('button,a,input,select') && !String(getSelection())) $('.ttl', t)?.click();
+  const t = e.target.closest('#body .tk,#res .tk'); if (t && !e.target.closest('button,a,input,select') && !String(getSelection())) $('.ttl', t)?.click();
 });
 $('#gear').onclick = acts.settings;
 document.addEventListener('submit', e => {
@@ -801,7 +845,7 @@ document.addEventListener('change', e => {
   else if (t.dataset.step) tickStep(t.dataset.step, t.checked);
   else if (t.id === 'fw') { F.who = t.value; render(); } else if (t.id === 'fa') { F.area = t.value; render(); } else if (t.id === 'fs') { F.sort[t.dataset.c] = t.value; render(); } else if (t.id === 'ff') { F.fun = t.value; render(); }
 });
-document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.mix) mixing(e.target); if (e.target.id === 'e_new') $('#e_area').value = e.target.value; if (e.target.id === 'fq') { F.q = e.target.value; render(); } });
+document.addEventListener('input', e => { if (ed?.leaving) foot(); if (e.target.dataset.mix) mixing(e.target); if (e.target.id === 'e_new') $('#e_area').value = e.target.value; if (e.target.id === 'fq') { F.q = e.target.value; render(); } if (e.target.id === 'sq') { refill(); $('#res').scrollTop = 0; } });
 document.addEventListener('toggle', e => { const k = e.target.dataset?.k; if (e.target.matches?.('details.tb')) e.target.open ? tbOpen.add(k) : tbOpen.delete(k); }, true);
 document.addEventListener('pointerdown', e => { const g = e.target.closest?.('.grip'); if (g && !e.button) dragStep(e, g); });
 document.addEventListener('keydown', e => {
@@ -809,6 +853,8 @@ document.addEventListener('keydown', e => {
   if (g && by) { e.preventDefault(); const i = g.closest('.step').dataset.i, a = $$('#steps .step').map(x => x.dataset.i), n = a.indexOf(i), m = n + by; if (a[m]) { [a[n], a[m]] = [a[m], a[n]]; orderSteps(a); $('.grip', stepRow(i)).focus(); } return; }
   if (e.target.id === 'e_text' && (e.key === 'Escape' || e.key === 'Enter') && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') e.target.value = ''; editStep(''); return; }
   if (e.key !== 'Enter' || e.isComposing) return; const id = e.target.id;
+  /* Search on a phone's keyboard puts the keyboard away. With a real keyboard, Enter goes to the first thing found */
+  if (id === 'sq') { e.preventDefault(); const t = drag && $('#res .ttl'); if (t) t.focus(); else if (!drag) e.target.blur(); }
   if (id === 'e_note' || id === 'e_step' || id === 'e_kid') { e.preventDefault(); ({ e_note: addNote, e_step: addStep, e_kid: addKid })[id](); }
 });
 $('#ed').addEventListener('cancel', e => { e.preventDefault(); closeEd(); });
@@ -818,7 +864,7 @@ document.addEventListener('dragstart', e => { const t = e.target.closest?.('.tk[
 document.addEventListener('dragover', e => { const c = dragId && e.target.closest?.('.col'); $$('.col.over').forEach(x => x !== c && x.classList.remove('over')); if (c) { e.preventDefault(); c.classList.add('over'); } });
 document.addEventListener('drop', e => { const c = dragId && e.target.closest?.('.col'); if (c) { e.preventDefault(); setStatus(dragId, c.dataset.status); } });
 document.addEventListener('dragend', () => { dragId = null; $$('.col.over').forEach(x => x.classList.remove('over')); });
-const route = () => { const h = location.hash.slice(1), v = Object.hasOwn(VIEWS, h) ? h : 'today'; if (v !== view || !$('#body')) { view = v; F.q = ''; F.ask = null; head(); render(); scrollTo(0, 0); } };
+const route = () => { const h = location.hash.slice(1), v = Object.hasOwn(VIEWS, h) ? h : 'today'; if (v !== view || !$('#body')) { view = v; F.q = ''; F.ask = null; box.close(); head(); render(); scrollTo(0, 0); } };
 addEventListener('hashchange', route);
 const tickDay = () => { if (today() !== lastDay) { lastDay = today(); render(); } };
 setInterval(tickDay, 60000);
@@ -830,7 +876,7 @@ const reloaded = ok => { const from = visit.get('lt-from'); if (!from) return; v
 /* if a new version is out, move to it, unless something is being written. Once each, in case an old copy comes back */
 async function update() {
   const v = await fetch('app.js', { cache: 'no-cache' }).then(r => r.ok ? r.text() : '').then(s => /^const VERSION = '(\w+)';/m.exec(s)?.[1]).catch(() => '');
-  if (!v || v === VERSION || v === visit.get('lt-tried') || ed || S.demo || document.hidden) return;
+  if (!v || v === VERSION || v === visit.get('lt-tried') || ed || box.open || S.demo || document.hidden) return;
   visit.set('lt-tried', v); reload();
 }
 const IPHONE = 'standalone' in navigator;
@@ -848,7 +894,7 @@ if (navigator.standalone) {
   const chip = document.body.appendChild(document.createElement('div')), FAR = 90; let x0, y0 = null, d = 0; chip.id = 'pull';
   chip.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5M17.5 2v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const show = n => { d = n; chip.style.transform = n ? `translate(-50%,${Math.min(n * .7, 84)}px) rotate(${n * 3}deg)` : ''; chip.classList.toggle('far', n >= FAR); };
-  document.addEventListener('touchstart', e => { y0 = null; if (e.touches.length === 1 && scrollY <= 0 && !ed) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+  document.addEventListener('touchstart', e => { y0 = null; if (e.touches.length === 1 && scrollY <= 0 && !ed && !box.open) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
   document.addEventListener('touchmove', e => {
     if (y0 === null) return; const t = e.touches[0], n = t.clientY - y0;
     if (e.touches.length > 1 || scrollY > 0 || n < -4 || (!d && Math.abs(t.clientX - x0) > Math.max(n, 8))) { y0 = null; show(0); } else show(n < 8 ? 0 : n);

@@ -50,6 +50,7 @@ button,select{cursor:pointer}
 .date{font-size:17px;font-weight:600;margin-bottom:6px}
 .hrow{display:flex;gap:12px 20px;align-items:center;justify-content:space-between}
 .newb{flex:none;min-height:48px;border:0;border-radius:8px;background:var(--on);color:var(--nc);padding:0 20px 0 15px;font-weight:800;font-size:17px;white-space:nowrap}.newb span{font-size:22px;font-weight:600;line-height:1;margin-right:6px;vertical-align:-2px}
+.hb2{flex:none;display:flex;gap:10px}.seek{width:48px;height:48px;display:grid;place-content:center;padding:0;border:1.5px solid color-mix(in srgb,currentColor 45%,transparent);border-radius:8px;background:none}.seek:hover{border-color:currentColor}
 .shut #head{display:none}.shut #nav{visibility:hidden}.shut #gear{display:none}.shut .top{margin-bottom:0}
 .gate{max-width:440px;padding:clamp(20px,8vh,90px) 0;display:grid;gap:12px}.gate h2{font-size:32px}.gate>button,.gate .act button,.gate>.main{min-height:54px;padding:0 24px;border:0;border-radius:8px;background:var(--ink);color:var(--paper);font-weight:750;font-size:18px}.gate>button:disabled{opacity:.6}.gate .act button{flex:1;padding:0 10px}
 .gate input{width:100%;height:56px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);padding:0 15px;font-size:18px}.gate label{font-weight:600}#pkMsg{min-height:1.5em;font-weight:650;color:var(--late)}
@@ -86,13 +87,14 @@ h2 small{font-size:15px;font-weight:500;color:var(--mute);font-stretch:100%}
 .pri{font-weight:750;color:var(--ink)}
 .ttl .nw{display:inline-block;margin-left:8px;line-height:1.45;vertical-align:1px}.nw{background:var(--c);color:var(--on);border-radius:5px;padding:0 8px;font-weight:750;font-size:13.5px}
 .tk .bd{transition:background .6s}.tk.hot .bd{background:color-mix(in srgb,var(--c) 26%,var(--paper))}
-.all{padding:10px 0}
+/* an area is a small ticket with its count on the stub */
+.ars{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(102px,30%),1fr));gap:8px}.ar{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:stretch;min-height:48px;padding:0;border:0;border-radius:8px;overflow:hidden;background:var(--paper);text-align:start;font-weight:750;font-stretch:84%;font-size:16px;line-height:1.12}.ar b{display:grid;place-content:center;background:var(--c);color:var(--on);border-right:2px dashed var(--paper);font-size:21px;font-weight:900;font-stretch:66%;font-variant-numeric:tabular-nums}.ar span{align-self:center;margin:4px 5px 4px 9px;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.ar:hover span{text-decoration:underline;text-underline-offset:3px}
 .who{display:inline-flex;align-items:center;gap:6px}.who i{width:10px;height:10px;border-radius:50%;background:var(--p)}
 .act{display:flex;flex-wrap:wrap;gap:7px;margin-top:4px}
 .act .main{background:var(--c);border-color:var(--c);color:var(--on)}.act .plain{border-color:transparent;text-decoration:underline;text-underline-offset:3px;font-weight:600}
 .q{font-weight:700;margin-top:2px}.expl{margin:-2px 0 12px;max-width:70ch;color:var(--mute)}.expl b{color:var(--ink)}
 .sort{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:340px}main a{color:inherit;font-weight:650}.sort [class^=k-]{background:var(--c);border-color:var(--c);color:var(--on)}
-#body .tk{cursor:pointer}
+#body .tk,#res .tk{cursor:pointer}
 .act button{min-height:36px;border:1.5px solid var(--line);border-radius:7px;background:none;padding:0 13px;font-size:15px;font-weight:650}
 .act button:hover{border-color:var(--ink)}
 option{background:var(--paper);color:var(--ink);font-weight:400}
@@ -128,6 +130,14 @@ table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:ta
 #tip i{display:inline-block;width:12px;height:3px;border-radius:2px;background:var(--p);vertical-align:middle;margin-right:7px}
 .seg{display:inline-flex;margin-top:18px;border-radius:9px;background:color-mix(in srgb,var(--on) 16%,transparent);padding:3px;flex-wrap:wrap}
 .seg button{border:0;background:none;min-height:42px;padding:0 16px;border-radius:7px;font-weight:650}.seg button[aria-pressed=true]{background:var(--on);color:var(--nc)}
+
+/* what opens over Today hangs from the top, and is only as tall as what's in it and the keyboard allow */
+#sr{width:min(620px,100% - 16px);height:fit-content;margin:calc(8px + env(safe-area-inset-top,0px)) auto auto;border-radius:14px;overflow:hidden;background:var(--ground);box-shadow:0 0 0 1px var(--line),0 12px 40px #0006}
+#sr .srb{display:flex;flex-direction:column;max-height:calc(var(--free,100dvh) - 16px - env(safe-area-inset-top,0px))}
+.srh{display:flex;gap:4px;padding:10px 4px 10px 10px}.srh .find{flex:1;max-width:none}.srh input{height:46px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);padding-left:13px;font-size:17px}.srh h2{flex:1;align-self:center;padding:7px 4px;font-size:25px;overflow-wrap:anywhere;outline:0}.srh>button{border:0;background:none;padding:0 12px;font-weight:700}
+#res{overflow-y:auto;overscroll-behavior:contain;padding:4px 10px 12px}#res .sec{margin-bottom:18px}#res .sec>h2{font-size:18px;margin-bottom:7px}#res .sec:last-child{margin-bottom:0}#res .list{gap:8px}#res .empty{padding:2px 4px 6px}#res .nil{padding-top:8px}
+.why{color:var(--mute);font-size:14.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.why mark{background:color-mix(in srgb,#f5b81f 45%,var(--paper));color:var(--ink);border-radius:3px;padding:0 1px}
+@media(min-width:760px){#sr{margin-top:9vh}#sr .srb{max-height:min(calc(var(--free,100vh) - 18vh),720px)}}
 
 /* dialog */
 dialog{border:0;padding:0;margin:0 0 0 auto;width:min(560px,100%);max-width:none;height:100vh;height:100dvh;max-height:none;background:var(--paper);color:var(--ink)}
