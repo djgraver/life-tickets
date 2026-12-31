@@ -32,7 +32,7 @@ const step = (s, e) => {
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
 /* index.html asks for style.css and app.js by this version too, so a page never mixes new and old files. Change all three */
-const VERSION = 'v18';
+const VERSION = 'v19';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -298,7 +298,8 @@ const plain = s => s.toLowerCase().replace(/[‘’]/g, "'"), words = q => plain
 const parts = x => [['', x.title], ['More detail', x.notes], ['Area', x.area], ['Waiting on', x.status === 'waiting' && x.waiting], ...(x.steps || []).map(s => ['Step', s.t]), ...(x.log || []).map(l => ['Work note', l.t])].filter(p => p[1]);
 const numbered = (x, w) => !!x.status && w.replace('#', '') === String(x.n), named = (x, w) => folk(x.who).some(p => plain(nameOf(p)).startsWith(w));
 const has = (x, ws, names) => { const s = plain(parts(x).map(p => p[1]).join('\n')); return ws.every(w => s.includes(w) || numbered(x, w) || (names && named(x, w))); };
-const hit = x => has(x, words(F.q)) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || x.area === F.area);
+/* BLANK in the area filter means the ones without an area. Areas are trimmed, so none can have this name */
+const BLANK = ' ', hit = x => has(x, words(F.q)) && (!F.who || folk(x.who).includes(F.who)) && (!F.area || (x.area || BLANK) === F.area);
 const forWho = f => !F.fun || (F.fun === 'many' ? folk(f.who).length > 1 : folk(f.who).includes(F.fun));
 /* an idea that was crossed off comes back a month later. The day it was crossed off is saved for everyone */
 const ideaKey = (c, t) => `${c}-${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
@@ -340,7 +341,7 @@ const bodies = {
       + (live.length ? '' : `<p class="empty">${D().todos.length ? 'Nothing matches.' : 'Nothing here yet. Tap New to-do to add the first one.'}</p>`) + ideas('todos', TODO_IDEAS, D().todos) + (done.length ? sec('Finished', '', list(done, card.todos, 1)) : '');
   },
   recreation: () => {
-    const a = D().fun.filter(f => forWho(f) && hit(f)).sort(sorts[F.sort.fun]), mx = funMax(a);
+    const a = D().fun.filter(f => forWho(f) && has(f, words(F.q))).sort(sorts[F.sort.fun]), mx = funMax(a);
     return (a.length ? sec('Your list', a.some(f => f.goal) ? 'dashed line marks how often you want it' : a.length, list(a, f => card.fun(f, mx), 1)) : `<p class="empty">${D().fun.length ? 'Nothing matches.' : 'Tap New recreation to add what you enjoy, on your own or together. Tap “Did it today” whenever you do one, and this page counts the days since.'}</p>`) + ideas('fun', FUN_IDEAS, D().fun);
   },
   graphs: () => `<div class="charts">${['flow', 'backlog', 'age', 'chores', 'fun', 'ahead'].map(chart).join('')}</div>`
@@ -491,9 +492,9 @@ function render() {
   if (!loaded) { if (!S.gate) $('#body').innerHTML = S.unset ? btn('See it with example data', 'demo', '', '', 'chip') : S.msg ? '' : '<p class="empty">Loading your tickets…</p>'; if ($('#flt')) $('#flt').hidden = true; return; }
   if ($('#flt')) {
     const size = view === 'recreation' ? D().fun.length : view === 'todos' ? D().todos.length : D().tickets.length; $('#flt').hidden = size < 2;
-    const w = $('#fw'), a = $('#fa'), ff = $('#ff');
+    const w = $('#fw'), a = $('#fa'), ff = $('#ff'); if (F.area !== BLANK && !areas().includes(F.area)) F.area = '';
     if (w && w !== f) w.innerHTML = opts([['', 'Everyone'], ...crew().map(p => [p, nameOf(p)])], F.who);
-    if (a && a !== f) a.innerHTML = opts([['', 'All areas'], ...areas().map(x => [x, x])], F.area);
+    if (a && a !== f) a.innerHTML = opts([['', 'All areas'], [BLANK, '(blank)'], ...areas().map(x => [x, x])], F.area);
     if (ff && ff !== f) ff.innerHTML = opts([['', 'All recreation'], ['many', 'Together'], ...crew().map(p => [p, nameOf(p)])], F.fun);
   }
   if (view === 'today') $('#date').textContent = local(today()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: innerWidth < 760 ? 'short' : 'long' });
@@ -503,7 +504,17 @@ function render() {
   if (box.open) refill();
   if (key && key[0]) $$(`#body [data-act="${key[0]}"]`).find(x => x.dataset.id === key[1] && x.dataset.v === key[2])?.focus({ preventScroll: true });
 }
-const areas = () => [...new Set([...AREAS, ...D().tickets.map(t => t.area), ...D().todos.map(t => t.area)])].filter(Boolean);
+/* ---------- areas: the usual ones, and the ones the household has added, which are one list for everybody ---------- */
+const az = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }), low = s => s.toLowerCase();
+const usedAreas = () => [...D().tickets, ...D().todos].map(t => t.area).filter(Boolean), ownAreas = () => D().cfg.areas || [];
+const areas = () => [...new Set([...AREAS, ...ownAreas().map(a => a.name), ...usedAreas()])].sort(az);
+/* each one is its own record, named after the area, so two people adding at once can't undo each other or make it twice */
+const areaId = name => 'a' + [...low(name)].map(c => /[a-z0-9]/.test(c) ? c : `-${c.codePointAt(0).toString(36)}-`).join('');
+/* an area joins the list once something is saved with it, and stays when nothing uses it any more */
+function keepAreas(names = usedAreas()) {
+  const have = new Set([...AREAS, ...ownAreas().map(a => a.name)].map(low));
+  for (const name of names) if (!have.has(low(name)) && name.length <= 40) { have.add(low(name)); const id = areaId(name); S.live.cfg.areas = [...ownAreas(), { id, name }]; queue(`config/area-${id}`, () => S.db.doc(`config/area-${id}`).set({ name })); }
+}
 
 /* ---------- editor ---------- */
 const field = (id, label, inner, hint = '') => `<label class="f" for="${id}">${label}${hint ? ` <em>${hint}</em>` : ''}${inner}</label>`;
@@ -548,7 +559,7 @@ function mixing(e) {
 }
 const repIn = (v, never) => { const x = rep(v) || { n: 1, u: '' }; return `<div class="row"><input type="text" inputmode="numeric" id="e_rn" name="e_rn" maxlength="3" value="${x.n}" aria-label="How many" class="short"><select id="e_ru" name="e_ru" aria-label="Unit">${opts([['', never], ['d', 'days'], ['w', 'weeks'], ['m', 'months'], ['y', 'years']], x.u)}</select></div>`; };
 /* a real list, since iPhones don't drop down suggestions for a text box. The hidden field holds the answer */
-const areaList = v => opts([['', 'None'], ...[...new Set([...areas(), v])].filter(Boolean).map(a => [a, a]), ['+', 'Add a new one…']], v);
+const areaList = v => opts([['', 'None'], ...[...new Set([...areas(), v])].filter(Boolean).sort(az).map(a => [a, a]), ['+', 'Add a new one…']], v);
 const areaIn = v => `<div class="f"><label for="e_areas">Area</label><select id="e_areas">${areaList(v)}</select><input type="text" id="e_new" maxlength="40" autocomplete="off" placeholder="Its name" aria-label="Name of the new area" hidden><input type="hidden" id="e_area" name="e_area" value="${esc(v)}"></div>`;
 const showArea = v => { $('#e_areas').innerHTML = areaList(v); $('#e_new').hidden = true; };
 const areaOf = v => { const s = v.trim(); return areas().find(a => a.toLowerCase() === s.toLowerCase()) || s; };
@@ -572,6 +583,7 @@ const forms = {
     + timesIn('Times you did it', 'Date you did it'),
   cfg: c => `<div class="g2">${field('e_a', me() === 'b' ? 'Your partner' : 'Your name', inp('e_a', c.a || '', 'maxlength="24"'))}${field('e_b', me() === 'b' ? 'Your name' : 'Your partner', inp('e_b', c.b || '', 'maxlength="24"'))}</div>`
     + `<fieldset><legend>Children</legend><p>They don’t use the app themselves, but you can give them jobs and pick them for recreation.</p><div id="kids"></div><div class="row"><input type="text" id="e_kid" maxlength="24" autocomplete="off" placeholder="Child’s first name" aria-label="Child’s first name"><button type="button" data-act="addkid">Add</button></div></fieldset>`
+    + (c.areas?.length ? `<fieldset><legend>Areas you’ve added</legend><p>Everyone here can pick these. You can remove one when nothing uses it.</p><div id="areas"></div></fieldset>` : '')
     + pickOne('e_me', 'Who uses this device?', [['a', nameOf('a')], ['b', nameOf('b')]], me())
     + `<section class="colours"><h3 id="colT"></h3><p>Only you see these. They follow you to any device where you pick your name.</p><div id="colours"></div></section>`
     + (S.mode === 'fb' ? `<fieldset><legend>Lock</legend><p>Asks for the passkey again on this device.</p><div class="row">${btn('Lock this device', 'lock', '')}</div></fieldset>` : '')
@@ -580,7 +592,7 @@ const forms = {
 };
 const TITLES = { tickets: t => t.status === 'new' ? `Still to sort, no. ${t.n}` : `Ticket ${t.n}`, todos: () => 'To-do', fun: () => 'Recreation', cfg: () => 'Settings' };
 function edit(c, id, kept) {
-  const x = c === 'cfg' ? { ...D().cfg, kids: [...kids()] } : id ? find(c, id) : norm[c]('', { ...blank[c](), title: ' ' }); if (!x) return;
+  const x = c === 'cfg' ? { ...D().cfg, kids: [...kids()], areas: ownAreas() } : id ? find(c, id) : norm[c]('', { ...blank[c](), title: ' ' }); if (!x) return;
   if (!id && c !== 'cfg') x.title = '';
   ed = { c, id, x, sub: {} }; const d = $('#ed'), isNew = !id && c !== 'cfg', name = KIND[c]?.toLowerCase(); d.className = x.status === 'new' ? 'k-new' : 'k-' + c;
   d.innerHTML = `<form novalidate><div class="dh"><h2 id="edT">${esc(isNew ? `New ${name}` : TITLES[c](x))}</h2></div><div class="db">${forms[c](x)}</div><div class="df"></div></form>`; foot();
@@ -611,6 +623,7 @@ function subs() {
   if ($('#steps')) $('#steps').innerHTML = cur('steps').sort((a, b) => a[1].o - b[1].o).map(([i, s]) => `<div class="li step" data-i="${esc(i)}"><button type="button" class="grip" aria-label="Move ${esc(s.t)}. Drag it, or use the up and down arrow keys."></button>${ed.step === i ? `<input type="text" id="e_text" maxlength="200" enterkeyhint="done" value="${esc(s.t)}" aria-label="Step"><button type="button" data-act="stepok">OK</button>` : `<label><input type="checkbox" data-step="${esc(i)}"${s.d ? ' checked' : ''}><span>${esc(s.t)}</span></label><button type="button" data-act="stepedit" aria-label="Edit ${esc(s.t)}">Edit</button>`}<button type="button" class="x" data-act="rm" data-k="steps" data-i="${esc(i)}" aria-label="Remove ${esc(s.t)}" title="Remove">×</button></div>`).join('');
   if ($('#log')) $('#log').innerHTML = cur('log').sort((a, b) => b[1].at - a[1].at).map(([i, l]) => `<div class="li"><p>${esc(l.t)}<small>${esc(l.by ? nameOf(l.by) : '')} ${when(l.at)}</small></p><button type="button" data-act="rm" data-k="log" data-i="${esc(i)}" aria-label="Remove note">Remove</button></div>`).join('');
   if ($('#kids')) $('#kids').innerHTML = cur('kids').sort((a, b) => a[1].o - b[1].o).map(([i, k]) => `<div class="li"><input type="text" data-kid="${esc(i)}" maxlength="24" value="${esc(k.name)}" aria-label="Child’s name"><button type="button" data-act="rm" data-k="kids" data-i="${esc(i)}" aria-label="Remove ${esc(k.name)}">Remove</button></div>`).join('');
+  if ($('#areas')) $('#areas').innerHTML = cur('areas').sort((a, b) => az(a[1].name, b[1].name)).map(([i, a]) => { const n = usedAreas().filter(u => low(u) === low(a.name)).length; return `<div class="li"><p>${esc(a.name)}${n ? `<small>Used by ${plural(n, 'entry', 'entries')}</small>` : ''}</p>${n ? '' : `<button type="button" data-act="rm" data-k="areas" data-i="${esc(i)}" aria-label="Remove ${esc(a.name)}">Remove</button>`}</div>`; }).join('') || '<p class="nil">None left.</p>';
   if ($('#hist')) { const k = ed.c === 'fun' ? 'did' : 'done', a = cur(k).sort((x, y) => x[1].d < y[1].d ? 1 : -1); $('#hist').innerHTML = a.slice(0, 60).map(([i, h]) => `<div class="li"><p>${fmt(h.d)}<small>${esc(h.by ? 'Logged by ' + nameOf(h.by) : '')}${h.due && h.d > h.due ? `${h.by ? ', ' : ''}${plural(num(h.d) - num(h.due), 'day')} late` : ''}</small></p><button type="button" data-act="rm" data-k="${k}" data-i="${esc(i)}" aria-label="Remove ${fmt(h.d)}">Remove</button></div>`).join('') || '<p class="nil">Nothing logged yet.</p>'; }
 }
 const dirty = () => ed && (keepStep(), JSON.stringify(vals()) !== JSON.stringify(ed.was) || Object.keys(ed.sub).length || $('#e_note')?.value.trim() || $('#e_step')?.value.trim() || $('#e_kid')?.value.trim() || ed.painted || $('#bk')?.value.trim());
@@ -641,12 +654,13 @@ function changes() {
 function save() {
   if (!ed || !can()) return; const { c, id, x } = ed; if (ed.leaving) foot();
   if (c === 'cfg') {
-    addKid(); const v = vals(), n = { a: v.e_a.trim(), b: v.e_b.trim() }, few = cur('kids').map(([id, k]) => ({ id, name: k.name, o: k.o })), c2 = S.demo ? S.demo.cfg : S.live.cfg;
+    addKid(); const v = vals(), n = { a: v.e_a.trim(), b: v.e_b.trim() }, few = cur('kids').map(([id, k]) => ({ id, name: k.name, o: k.o })), own = cur('areas').map(([id, a]) => ({ id, name: a.name })), c2 = S.demo ? S.demo.cfg : S.live.cfg;
     if (!S.demo) {
       store.set('lt-me', v.e_me); if (n.a !== (x.a || '') || n.b !== (x.b || '')) saveCfg(n);
+      for (const id in ed.sub.areas) queue(`config/area-${id}`, () => S.db.doc(`config/area-${id}`).delete());
       if (ed.sub.kids) saveKids(few); if (ed.painted) saveLook(v.e_me, ed.look);
     }
-    Object.assign(c2, n, { kids: few, look: { ...c2.look, ...(ed.painted && { [v.e_me]: ed.look }) } });
+    Object.assign(c2, n, { kids: few, areas: own, look: { ...c2.look, ...(ed.painted && { [v.e_me]: ed.look }) } });
     closeEd(1); head(); render(); toast('Saved.'); return;
   }
   const p = changes(); if (!p) return;
@@ -749,7 +763,7 @@ const addStep = () => { const e = $('#e_step'); if (e && e.value.trim()) { setSu
 
 /* ---------- backup ---------- */
 async function backup() {
-  if (!can()) return; const text = JSON.stringify({ app: 'life-tickets', v: 1, config: { a: D().cfg.a, b: D().cfg.b, kids: kids(), look: D().cfg.look || {} }, ...RAW() });
+  if (!can()) return; const text = JSON.stringify({ app: 'life-tickets', v: 1, config: { a: D().cfg.a, b: D().cfg.b, kids: kids(), look: D().cfg.look || {}, areas: ownAreas().map(a => a.name) }, ...RAW() });
   try { await navigator.clipboard.writeText(text); toast('Copied. Paste it somewhere safe.'); }
   catch { $('#loadBox').hidden = false; $('#bk').value = text; $('#bk').select(); toast('Copy the text in the box.'); }
 }
@@ -767,6 +781,7 @@ async function loadBackup() {
   if (!S.demo) {
     if (!c.a && b.config?.a) saveCfg({ a: T(b.config.a), b: T(b.config.b) });
     if (few.length > kids().length) saveKids(few);
+    keepAreas((Array.isArray(b.config?.areas) ? b.config.areas : []).map(a => T(a).trim()).filter(Boolean));
     for (const p of ['a', 'b']) { const l = lookFrom(b.config?.look?.[p]), q = person(p); if (Object.keys(l).length && !Object.keys(c.look?.[q] || {}).length) saveLook(q, l); }
   }
   closeEd(1); toast(n ? `${plural(n, 'entry', 'entries')} added.` : 'Everything in that backup is already here.');
@@ -786,7 +801,7 @@ function demo() {
   });
   demoRaw.todos.o1 = { title: 'Return the library books', every: '', area: 'Family', who: 'b', next: d(1), created: ms(4), done: {} };
   [['Dinner out', 'both', '1m', 19, 34], ['Walk somewhere new', 'both', '2w', 31, 24], ['Film night', 'both', '2w', 6, 13], ['Weekend away', 'both', '3m', 118, 100], ['Board games', 'both', '1m', 52, 40], ['Drive the vintage car', 'a', '1m', 63, 38], ['Fishing', 'a', '2m', 27, 66], ['Yoga class', 'b', '1w', 4, 9], ['Lunch with friends', 'b', '1m', 22, 30], ['Pottery', 'b', '2m', 88, 55]].forEach(([title, w, goal, last, gap], i) => { const did = {}; let x = last, k = 0; while (x < 365) { did['h' + k++] = { d: d(-x), by: w === 'both' ? 'a' : w }; x += Math.max(2, Math.round(gap * (.6 + R() * .8))); } demoRaw.fun['f' + i] = { title, who: w, goal, created: ms(365), did }; });
-  S.demo = { tickets: [], todos: [], fun: [], cfg: { a: S.live.cfg.a || 'Me', b: S.live.cfg.b || 'Partner', kids: S.live.cfg.kids || [], look: S.live.cfg.look || {} } }; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); demoSync(); scrollTo(0, 0);
+  S.demo = { tickets: [], todos: [], fun: [], cfg: { a: S.live.cfg.a || 'Me', b: S.live.cfg.b || 'Partner', kids: S.live.cfg.kids || [], areas: S.live.cfg.areas || [], look: S.live.cfg.look || {} } }; F.ask = null; F.who = F.area = F.fun = F.q = ''; head(); demoSync(); scrollTo(0, 0);
 }
 
 /* ---------- events ---------- */
@@ -942,7 +957,7 @@ async function viaFirebase() {
   catch (e) { console.error(e); S.unset = e.message === 'no-config'; S.msg = S.unset ? 'This copy isn’t connected to Firebase yet. Add firebase-config.json, as the README describes.' : 'The app could not start. Check your connection and reload the page.'; render(); }
 }
 function listen(db) {
-  S.db = db; const need = new Set(['tickets', 'todos', 'fun', 'cfg']);
+  S.db = db; const need = new Set(['tickets', 'todos', 'fun', 'cfg']), sure = new Set();
   const slow = setTimeout(() => { S.msg = 'Your saved data can’t be reached yet. Still trying.'; render(); }, 10000);
   if (visit.get('lt-from')) setTimeout(() => reloaded(false), 8000);
   const got = (k, snap) => {
@@ -950,6 +965,8 @@ function listen(db) {
     if (!snap.metadata.fromCache || (S.mode === 'fb' && (snap.docs ? snap.docs.length : snap.data()))) need.delete(k); else if (S.mode === 'fb' && need.size < 4 && !navigator.onLine) need.clear();
     if (!need.size && !S.ready) { clearTimeout(slow); S.ready = true; S.msg = ''; setTimeout(reopen); }
     if (S.ready && !S.demo) render();
+    /* only once this device has seen what everyone else saved, so an old copy can't bring back an area that was removed */
+    if (!snap.metadata.fromCache) sure.add(k); if (S.mode === 'fb' && !S.demo && ['tickets', 'todos', 'cfg'].every(x => sure.has(x))) keepAreas();
     if (S.mode === 'fb' && S.ready) { if (!navigator.onLine) reloaded(false); else if (k === 'tickets' && !snap.metadata.fromCache) reloaded(true); }
   };
   const fail = e => { clearTimeout(slow); S.ready = false; if (S.mode === 'fb' && e?.code === 'permission-denied') S.gate = 'denied'; else S.msg = 'The connection to your saved data was lost. Reopen the page to carry on.'; render(); };
@@ -959,7 +976,7 @@ function listen(db) {
   }, fail));
   stops.push(db.collection('config').onSnapshot(q => {
     const d = Object.fromEntries(q.docs.map(x => [x.id, x.data() || {}]));
-    S.live.cfg = { a: T(d.home?.a), b: T(d.home?.b), kids: map(d.kids, k => ({ name: T(k.name) || 'Child', o: N(k.o) })).filter(k => /^k\w{1,40}$/.test(k.id)).sort((x, y) => x.o - y.o), look: { a: lookFrom(d['look-a']), b: lookFrom(d['look-b']) }, ideas: Object.fromEntries(Object.entries(d.ideas || {}).filter(x => isDay(x[1]))) };
+    S.live.cfg = { a: T(d.home?.a), b: T(d.home?.b), kids: map(d.kids, k => ({ name: T(k.name) || 'Child', o: N(k.o) })).filter(k => /^k\w{1,40}$/.test(k.id)).sort((x, y) => x.o - y.o), look: { a: lookFrom(d['look-a']), b: lookFrom(d['look-b']) }, areas: Object.keys(d).filter(k => k.startsWith('area-') && T(d[k].name)).map(k => ({ id: k.slice(5), name: d[k].name })), ideas: Object.fromEntries(Object.entries(d.ideas || {}).filter(x => isDay(x[1]))) };
     got('cfg', q);
   }, fail));
 }
