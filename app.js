@@ -32,7 +32,7 @@ const step = (s, e) => {
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
 /* index.html asks for style.css and app.js by this version too, so a page never mixes new and old files. Change all three */
-const VERSION = 'v16';
+const VERSION = 'v17';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -243,7 +243,7 @@ const card = {
 ${asking(t.id) ? question(t.id) : `<p class="q">What is it?</p><div class="act sort">${btn('Ticket', 'sort', t.id, 'data-v="tickets"', 'k-tickets')}${btn('To-do', 'sort', t.id, 'data-v="todos"', 'k-todos')}${btn('Recreation', 'sort', t.id, 'data-v="fun"', 'k-fun')}${btn('Won’t do', 'sort', t.id, 'data-v="wont"')}</div>`}</div></article>`,
   tickets: t => {
     const age = t.created ? ago(at(t.created)) : 0, shut = SHUT.includes(t.status), go = (s, l, cls) => btn(l, 'status', t.id, `data-v="${s}"`, cls);
-    if (glance()) return line(`k-tickets${shut ? ' on' : ''}`, t, 'tickets', `<div class="stub"><small>No.</small>${t.n}</div>`, (shut ? over(t) : tag(t) + prio(t) + due(t.due) + held(t)) + who(t.who) + steps(t));
+    if (glance()) return line(`k-tickets${shut ? ' on' : ''}`, t, 'tickets', `<div class="stub"><small>No.</small>${t.n}</div>`, (shut ? over(t) : tag(t) + prio(t) + due(t.due) + held(t)) + who(t.who) + steps(t) + (t.aged ? `<span>${age ? `${plural(age, 'day')} old` : 'Added today'}</span>` : ''));
     return `<article class="tk k-tickets${shut ? ' on' : ''}${mark(t)}${drag ? ' draggable="true"' : ''}><div class="stub"><small>No.</small>${t.n}</div><div class="bd">${title('tickets', t)}
 <div class="meta">${tag(t)}${shut ? over(t) : `${prio(t)}${due(t.due)}${held(t)}`}${t.area ? `<span>${esc(t.area)}</span>` : ''}${who(t.who)}${steps(t)}${!shut && age ? `<span>${plural(age, 'day')} old</span>` : ''}</div>
 <div class="act">${shut ? go('open', 'Reopen') : go('done', 'Done', 'main') + (t.status === 'open' ? go('doing', 'Start') : t.status === 'doing' ? go('waiting', 'Waiting') : go('doing', 'Carry on'))}${editB('tickets', t)}</div></div></article>`;
@@ -317,8 +317,8 @@ const bodies = {
     const wk = num(today()) + 7, inWk = s => s && num(s) <= wk, now = [], soon = [];
     for (const t of openT()) if (inWk(t.due)) (ago(t.due) >= 0 ? now : soon).push([t.due, card.tickets(t)]); else if (t.pri === 0) now.push([today(), card.tickets(t)]);
     for (const t of liveTodo()) if (inWk(t.next)) (ago(t.next) >= 0 ? now : soon).push([t.next, card.todos(t)]);
-    const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), top = topAreas(), fun = [...D().fun].sort(sorts.next).slice(0, 4);
-    return `<div class="two"><div>${toSort()}${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${top.length ? ' Pick something from an area below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${top.length ? sec('Areas', 'open tickets', `<div class="ars">${top.map(([a, n]) => `<button type="button" class="ar k-tickets" data-act="area" data-v="${esc(a)}" aria-label="${esc(a)}, ${plural(n, 'open ticket')}"><b>${n}</b><span>${esc(a)}</span></button>`).join('')}</div>`) : ''}</div>
+    const S2 = a => a.sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]), ars = areaBoxes(), fun = [...D().fun].sort(sorts.next).slice(0, 4);
+    return `<div class="two"><div>${toSort()}${sec('Needs you now', now.length || '', now.length ? list(S2(now), x => x) : `<p class="empty">Nothing is due.${ars ? ' Pick something from below, or go and have some fun.' : ''}</p>`)}${soon.length ? sec('Next 7 days', soon.length, list(S2(soon), x => x)) : ''}${ars ? sec('Areas', 'open tickets', ars) : ''}</div>
 <div class="side">${sec('Recreation', 'next due', fun.length ? list(fun, card.fun) : '<p class="empty">Add the things you enjoy under <a href="#recreation">Recreation</a> and the ones that are due show up here.</p>')}<div class="charts">${chart('ahead')}</div></div></div>`;
   },
   tickets: () => {
@@ -359,9 +359,16 @@ function refill() {
   if (id) $$('#res .ttl').find(b => b.dataset.id === id)?.focus({ preventScroll: true });
 }
 const seek = () => pop('Search everything', findBox('sq', 'Search everything'), results);
-/* the areas with the most open tickets */
-const topAreas = () => { const n = new Map(); for (const t of openT()) if (t.area) n.set(t.area, (n.get(t.area) || 0) + 1); return [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 6); };
-const openArea = a => pop(`${a}, open tickets`, `<h2 tabindex="-1">${esc(a)}</h2>`, () => STATUS.map(([k, l]) => { const g = openT().filter(t => t.area === a && t.status === k).sort(sorts[F.sort.tickets]); return g.length ? sec(l, g.length, list(g, card.tickets)) : ''; }).join('') || '<p class="empty" role="status">No open tickets here.</p>');
+/* six boxes: the five areas with the most open tickets, then the oldest of them all. With fewer areas in use, the tickets without one get a box */
+const areaBoxes = () => {
+  const all = openT(), n = new Map(); for (const t of all) if (t.area) n.set(t.area, (n.get(t.area) || 0) + 1);
+  const top = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 5), none = top.length < 5 ? all.filter(t => !t.area).length : 0;
+  const one = (act, name, n) => n ? `<button type="button" class="ar k-tickets" data-act="${act}" data-v="${esc(name)}" aria-label="${esc(name)}, ${plural(n, 'open ticket')}"><b>${n}</b><span>${esc(name)}</span></button>` : '';
+  return all.length ? `<div class="ars">${top.map(([a, n]) => one('area', a, n)).join('')}${one('noarea', 'No area', none)}${one('oldest', 'Oldest…', all.length)}</div>` : '';
+};
+const popTickets = (name, what) => pop(`${name}, open tickets`, `<h2 tabindex="-1">${esc(name)}</h2>`, () => what() || '<p class="empty" role="status">No open tickets here.</p>');
+const openArea = (a, name = a) => popTickets(name, () => STATUS.map(([k, l]) => { const g = openT().filter(t => t.area === a && t.status === k).sort(sorts[F.sort.tickets]); return g.length ? sec(l, g.length, list(g, card.tickets)) : ''; }).join(''));
+const openOldest = () => popTickets('Oldest', () => { const g = openT().sort(sorts.old); return g.length && list(g.map(t => ({ ...t, aged: true })), card.tickets); });
 /* the part of the screen the keyboard leaves free */
 const fit = () => { if (box.open && window.visualViewport) box.style.setProperty('--free', Math.round(visualViewport.height) + 'px'); };
 window.visualViewport?.addEventListener('resize', fit);
@@ -810,7 +817,7 @@ function introduce() {
   store.set('lt-me', k); saveCfg(k === 'a' ? { a: mine, b: other } : { a: other, b: mine });
 }
 const acts = {
-  open: b => { if (box.open) b.focus({ preventScroll: true }); edit(b.dataset.c, b.dataset.id); }, seek, area: b => openArea(b.dataset.v), unseek: () => box.close(), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), settings: () => S.demo || (S.ready && !S.gate) ? edit('cfg') : S.gate || can(),
+  open: b => { if (box.open) b.focus({ preventScroll: true }); edit(b.dataset.c, b.dataset.id); }, seek, area: b => openArea(b.dataset.v), noarea: () => openArea('', 'No area'), oldest: openOldest, unseek: () => box.close(), todo: b => doTodo(b.dataset.id), did: b => didFun(b.dataset.id), status: b => setStatus(b.dataset.id, b.dataset.v), settings: () => S.demo || (S.ready && !S.gate) ? edit('cfg') : S.gate || can(),
   sort: b => { const v = b.dataset.v, id = b.dataset.id; if (v === 'tickets') convert('tickets', id, 'tickets', { status: 'open' }); else if (v === 'wont') setStatus(id, 'wont'); else { F.ask = { id, q: v === 'todos' ? 'often' : 'who' }; render(); $(`[data-act=answer][data-id="${id}"]`)?.focus({ preventScroll: true }); } },
   answer, unask: () => { F.ask = null; render(); }, later: b => { F.ask = { id: b.dataset.id, q: 'later' }; render(); },
   new: b => can() && edit(b.dataset.c, null), who: b => tapWho(b.dataset.v), paint: b => setColours({ [b.dataset.k]: b.dataset.v }), mix: b => openMixer(b.dataset.k), scheme: b => setColours(SCHEMES[b.dataset.v][1]), addkid: () => { addKid(); $('#e_kid').focus(); },
