@@ -32,7 +32,7 @@ const step = (s, e) => {
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
 /* index.html asks for style.css and app.js by this version too, so a page never mixes new and old files. Change all three */
-const VERSION = 'v17';
+const VERSION = 'v18';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -359,10 +359,10 @@ function refill() {
   if (id) $$('#res .ttl').find(b => b.dataset.id === id)?.focus({ preventScroll: true });
 }
 const seek = () => pop('Search everything', findBox('sq', 'Search everything'), results);
-/* six boxes: the five areas with the most open tickets, then the oldest of them all. With fewer areas in use, the tickets without one get a box */
+/* nine boxes: the eight areas with the most open tickets, then the oldest of them all. With fewer areas in use, the tickets without one get a box */
 const areaBoxes = () => {
   const all = openT(), n = new Map(); for (const t of all) if (t.area) n.set(t.area, (n.get(t.area) || 0) + 1);
-  const top = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 5), none = top.length < 5 ? all.filter(t => !t.area).length : 0;
+  const top = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 8), none = top.length < 8 ? all.filter(t => !t.area).length : 0;
   const one = (act, name, n) => n ? `<button type="button" class="ar k-tickets" data-act="${act}" data-v="${esc(name)}" aria-label="${esc(name)}, ${plural(n, 'open ticket')}"><b>${n}</b><span>${esc(name)}</span></button>` : '';
   return all.length ? `<div class="ars">${top.map(([a, n]) => one('area', a, n)).join('')}${one('noarea', 'No area', none)}${one('oldest', 'Oldest…', all.length)}</div>` : '';
 };
