@@ -32,7 +32,7 @@ const step = (s, e) => {
 /* ---------- vocabulary ---------- */
 const STATUS = [['open', 'Open'], ['doing', 'In progress'], ['waiting', 'Waiting'], ['done', 'Done']];
 /* index.html asks for style.css and app.js by this version too, so a page never mixes new and old files. Change all three */
-const VERSION = 'v19';
+const VERSION = 'v20';
 const PRI = ['Urgent', 'High', 'Normal', 'Low'];
 const AREAS = ['Home', 'Garden', 'Car', 'Gifts', 'Family', 'Money', 'Health', 'Admin'];
 const ANY = [...STATUS, ['wont', 'Won’t do'], ['new', 'New']], SHUT = ['done', 'wont'];
@@ -56,11 +56,11 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 const me = () => { const v = store.get('lt-me'); return v === 'a' || v === 'b' ? v : S.mode === 'fb' ? (S.demo ? 'a' : '') : S.owner ? 'a' : 'b'; };
 const nameOf = k => k === 'a' ? D().cfg.a || 'Me' : k === 'b' ? D().cfg.b || 'Partner' : kids().find(x => x.id === k)?.name || '';
 
-/* who something is for: '' (nobody yet), one person, 'both' adults, 'all', or a few joined up like "a+k3f" */
+/* who something is for: '' (nobody yet), one person, 'both' adults, or a few joined up like "a+k3f". Entries from before v20 can also say 'all' */
 const kids = () => D().cfg.kids || [];
 const crew = () => ['a', 'b', ...kids().map(k => k.id)];
 const folk = w => w === 'all' ? crew() : w === 'both' ? ['a', 'b'] : w ? crew().filter(p => w.split('+').includes(p)) : [];
-const joinUp = list => { const p = crew().filter(x => list.includes(x)); return p.length > 2 && p.length === crew().length ? 'all' : p.join() === 'a,b' ? 'both' : p.join('+'); };
+const joinUp = list => { const p = crew().filter(x => list.includes(x)); return p.join() === 'a,b' ? 'both' : p.join('+'); };
 const whoWord = (w, fun) => { const p = folk(w); return p.length > 2 && p.length === crew().length ? 'Everyone' : p.join() !== 'a,b' ? p.map(nameOf).join(', ') : kids().length ? `${nameOf('a')} and ${nameOf('b')}` : fun ? 'Together' : 'Both'; };
 
 /* saved data is coerced once here, so the rest can trust types */
@@ -224,7 +224,7 @@ const editB = (c, t) => btn('Edit', 'open', t.id, `data-c="${c}" aria-label="Edi
 /* a question asked on the card itself, one tap to answer */
 const ASK = {
   often: () => ['How often?', REPS],
-  who: () => ['Who is it for?', [...(kids().length ? [['all', 'Everyone']] : []), ['both', whoWord('both', 1)], ...crew().map(p => [p, nameOf(p)])]],
+  who: () => ['Who is it for?', [['both', whoWord('both', 1)], ...crew().map(p => [p, nameOf(p)])]],
   later: () => ['When, then?', [['1', 'Tomorrow'], ['3', 'In 3 days'], ['7', 'In a week'], ['28', 'In 4 weeks']]]
 };
 const asking = id => F.ask && F.ask.id === id;
@@ -522,10 +522,10 @@ const inp = (id, v, x = '') => `<input id="${id}" name="${id}" value="${esc(v)}"
 /* a row of buttons that behaves like one field; the hidden input holds the answer */
 const pickOne = (id, label, items, v) => `<fieldset><legend>${label}</legend><input type="hidden" id="${id}" name="${id}" value="${esc(v)}"><div class="opt">${items.map(([k, l]) => `<button type="button" data-act="opt" data-for="${id}" data-v="${esc(k)}" aria-pressed="${String(k) === String(v)}">${esc(l)}</button>`).join('')}</div></fieldset>`;
 /* tap as many people as it's for */
-const whoIn = (label, v, fun) => { const family = kids().length > 0; return `<fieldset><legend>${label} <em>Tap one or more.</em></legend><input type="hidden" id="e_who" name="e_who" value="${esc(v)}" data-fun="${fun ? 1 : ''}"><div class="opt" id="whos">${[...(fun ? [] : [['', family ? 'Anyone' : 'Either of us']]), ...crew().map(p => [p, nameOf(p)]), ...(family ? [['all', 'Everyone']] : [])].map(([k, l]) => `<button type="button" data-act="who" data-v="${esc(k)}">${esc(l)}</button>`).join('')}</div></fieldset>`; };
-const showWho = () => { const e = $('#e_who'); if (!e) return; const p = folk(e.value), all = p.length === crew().length; $$('#whos button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === '' ? !p.length : b.dataset.v === 'all' ? all : p.includes(b.dataset.v))); };
+const whoIn = (label, v, fun) => `<fieldset><legend>${label} <em>Tap one or more.</em></legend><input type="hidden" id="e_who" name="e_who" value="${esc(v)}" data-fun="${fun ? 1 : ''}"><div class="opt" id="whos">${[...(fun ? [] : [['', kids().length ? 'Anyone' : 'Either of us']]), ...crew().map(p => [p, nameOf(p)])].map(([k, l]) => `<button type="button" data-act="who" data-v="${esc(k)}">${esc(l)}</button>`).join('')}</div></fieldset>`;
+const showWho = () => { const e = $('#e_who'); if (!e) return; const p = folk(e.value); $$('#whos button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === '' ? !p.length : p.includes(b.dataset.v))); };
 function tapWho(v) {
-  const e = $('#e_who'), p = folk(e.value), next = v === '' ? [] : v === 'all' ? crew() : p.includes(v) ? p.filter(x => x !== v) : [...p, v];
+  const e = $('#e_who'), p = folk(e.value), next = v === '' ? [] : p.includes(v) ? p.filter(x => x !== v) : [...p, v];
   e.value = joinUp(next); showWho();
 }
 /* the colour rows in Settings, then the ready-made schemes. Custom opens sliders in the page, not the phone's own popup */
